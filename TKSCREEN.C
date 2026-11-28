@@ -315,7 +315,7 @@ void tk_shadow(int r, int c, int h, int w)
 
 void tk_window(int r, int c, int h, int w, const char *title, int focus)
 {
-    int n = tk_hotlen(title) + 2;
+    int n = (int)strlen(title) + 2;
     tk_fill(r + 1, c + 1, h - 2, w - 2, ' ', tk_attr[TK_A_TEXT]);
     tk_border(r, c, h, w, tk_attr[TK_A_FRAME], focus);
     if (title[0] && n > w - 4)

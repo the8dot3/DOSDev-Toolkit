@@ -205,9 +205,10 @@ extern const TK_App *tk_app;           /* the one tk_init was given */
 /* Take the screen: the platform set up, TK's crash handlers on, Ctrl+C
  * and Ctrl+Break made keys (not a way to stop), theme 0. The screen keeps
  * the lines it has; at 25 or 50, the platform is told, so it puts them
- * back after a program that changes them. Returns 0, or -1 if the screen
- * is smaller than 80 x 25 (nothing has changed then: the program should
- * say so and end). */
+ * back after a program that changes them. Returns 0 (also if TK has the
+ * screen already: then nothing more is done), or -1 if the screen is
+ * smaller than 80 x 25 (nothing has changed then: the program should say
+ * so and end). */
 int  tk_init(const TK_App *app);
 /* Give the screen back as TK found it: the character shapes, the colours,
  * the lines, the mouse, the cursor and what DOS showed; the crash handlers
@@ -227,7 +228,7 @@ int  tk_key(void);
 int  tk_pending(void);                 /* 1 if a key is waiting already */
 /* What tk_run does with one key: the menus first (F10, Alt and a title's
  * letter, a press on the bar), then the program's key, then the keys of
- * the menus' items. Returns 1 if something used it. */
+ * the menus' items (of those shown). Returns 1 if something used it. */
 int  tk_handle(int k);
 /* The status row: left from column 1, right ending one column from the
  * edge. The left one is cut so it never covers the right one. */
@@ -266,7 +267,8 @@ int  tk_exec(const char *cmd, int flags);
 /* ==== dialogs (TKDIALOG.C) ======================================================= */
 /* Each dialog runs its own small loop until it has an answer, drawing the
  * program beneath it (tk_paint). They take keys and single presses of the
- * mouse; a double press does nothing in them. */
+ * mouse; a double press does nothing in them. Like every drawing call,
+ * they are for use between tk_init and tk_done. */
 
 /* A message in a box with an OK button. Returns 0 for Enter (or OK), -1
  * for Esc. The text is wrapped at spaces; '\n' starts a line. */
