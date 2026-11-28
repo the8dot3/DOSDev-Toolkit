@@ -700,6 +700,388 @@ static void test_menu_mouse(void)
     CHECK(ncmds == 2 && cmds[0] == C_MANUAL, "...while a single press on it gives F1");
 }
 
+/* ---- dialogs ---------------------------------------------------------------------------- */
+
+static void test_message(void)
+{
+    int r, n, c;
+    puts("A message, and a question");
+    open_screen();
+    t_keys("<Enter>");
+    n = tk_message("About", "Hello 0.1");
+    r = t_find("Hello 0.1");
+    CHECK(n == 0 && r > 0 && r < 23, "Enter closes a message, answering 0; its text is in the middle");
+    CHECK(t_has(r - 2, " About ") && t_find(" OK ") > r && t_has(0, "File") && t_has(23, "left side"),
+          "...its title on the frame, OK below, the program beneath");
+    c = t_col(r - 2, " About ");
+    CHECK(t_attr(r - 2, c + 1) == tk_attr[TK_A_DIALOGFRAME] && t_attr(r, t_col(r, "Hello")) == tk_attr[TK_A_DIALOG],
+          "...in the dialog's colours");
+    t_keys("<Esc>");
+    CHECK(tk_message("Note", "Esc") == -1, "Esc closes it, answering -1");
+    t_mouse(TK_PRESS, 1, 1);
+    t_keys("x<Down><Enter>");
+    CHECK(tk_message("Note", "Other keys and presses outside do nothing") == 0 && t_kpos == t_nkeys,
+          "other keys, and presses outside it, leave it open");
+    t_keys("");
+    tk_message("Long", "This message is long enough that it has to be wrapped onto more than one line of the box, at the spaces between its words.\nAnd a second paragraph.");
+    t_use_snap();
+    r = t_find("This message is long enough");
+    CHECK(r > 0 && t_find("between its words.") > r && !t_has(r, "words.") && t_find("And a second") > r + 1,
+          "a long text is wrapped at the spaces; a \\n starts a line");
+    t_nkeys = t_kpos = t_extra = 0;
+
+    t_keys("\n");
+    CHECK(tk_ask("Replace", "ONE.TXT is already there.", "~R~eplace|~S~kip|Cancel", 2) == 2,
+          "a question: Enter takes the button lit first");
+    t_keys("<Snap>\n");
+    tk_ask("Replace", "ONE.TXT is already there.", "~R~eplace|~S~kip|Cancel", 1);
+    t_use_snap();
+    r = t_find("Replace");
+    r = t_find("Skip");
+    c = t_col(r, "Skip");
+    CHECK(r > 0 && t_attr(r, c) == tk_attr[TK_A_BUTTONSEL] && t_char(r, c - 2) == 0x10
+          && t_attr(r, t_col(r, "Cancel")) == tk_attr[TK_A_LIST], "...the lit one has a mark at each end and its own colour");
+    t_keys("<Right>\n");
+    CHECK(tk_ask("Q", "?", "~R~eplace|~S~kip|Cancel", 0) == 1, "...Right moves along the buttons");
+    t_keys("<Left>\n");
+    CHECK(tk_ask("Q", "?", "~R~eplace|~S~kip|Cancel", 0) == 2, "...Left from the first goes round to the last");
+    t_keys("<Tab><Tab><Shift-Tab>\n");
+    CHECK(tk_ask("Q", "?", "~R~eplace|~S~kip|Cancel", 0) == 1, "...and Tab and Shift+Tab do the same");
+    t_keys("s");
+    CHECK(tk_ask("Q", "?", "~R~eplace|~S~kip|Cancel", 0) == 1, "...a button's hot letter chooses it");
+    t_keys("<Esc>");
+    CHECK(tk_ask("Q", "?", "~R~eplace|~S~kip|Cancel", 0) == -1, "...Esc is -1");
+    t_keys("<Snap><Esc>");
+    tk_ask("Q", "?", "~R~eplace|~S~kip|Cancel", 0);
+    t_use_snap();
+    r = t_find("Cancel");
+    c = t_col(r, "Cancel");
+    t_mouse(TK_PRESS, r, c);
+    CHECK(tk_ask("Q", "?", "~R~eplace|~S~kip|Cancel", 0) == 2, "...a press on a button chooses it");
+    CHECK(tk_ask("Q", "?", "", 0) == -1, "...a question with no buttons is -1 at once");
+    t_keys("<Snap>\n");
+    tk_ask("Q", "?", "~1~|~2~|~3~|~4~|~5~|~6~|~7~|~8~|~9~|~A~", 0);
+    CHECK(t_snap_has(" 8 ") && !t_snap_has(" 9 "), "...at most 8 buttons");
+    close_screen();
+}
+
+/* The lesson of DS's final review: a double press must answer one box,
+ * not two. */
+static void test_dialog_double(void)
+{
+    int r, c, a, b;
+    puts("Dialogs and a double press");
+    open_screen();
+    t_keys("<Snap><Esc>");
+    tk_ask("Replace", "ONE.TXT is already there.", "~R~eplace|~S~kip", 1);
+    t_use_snap();
+    r = t_find("Replace ");
+    r = t_find("Skip");
+    c = t_col(r, "Replace");
+    t_mouse(TK_PRESS, r, c);
+    t_mouse(TK_RELEASE, r, c);
+    t_mouse(TK_PRESS, r, c);
+    t_mouse(TK_RELEASE, r, c);
+    t_keys("<Snap>");
+    a = tk_ask("Replace", "ONE.TXT is already there.", "~R~eplace|~S~kip", 1);
+    b = tk_ask("Replace", "TWO.TXT is already there.", "~R~eplace|~S~kip", 1);
+    CHECK(a == 0 && b == -1 && t_snap_has("TWO.TXT is already there."),
+          "a double press on Replace answers the first question; the second waits for its own answer");
+    t_keys("<Snap><Esc>");
+    tk_message("One", "First");
+    t_use_snap();
+    r = t_find(" OK ");
+    c = t_col(r, " OK ");
+    t_mouse(TK_PRESS, r, c + 2);
+    t_mouse(TK_PRESS, r, c + 2);
+    a = tk_message("One", "First");
+    b = tk_message("Two", "Second");
+    CHECK(a == 0 && b == -1, "...and a double press on OK closes one message, not the next");
+    close_screen();
+}
+
+static void test_input(void)
+{
+    char b[20];
+    int r;
+    puts("A line to type");
+    open_screen();
+    strcpy(b, "D:\\OLD");
+    t_keys("new\n");
+    CHECK(tk_input("Go", "Folder:", b, sizeof b) == 0 && !strcmp(b, "new"),
+          "the first character typed replaces what was shown; Enter: 0");
+    strcpy(b, "D:\\OLD");
+    t_keys("<End>X<Left><Left><Bksp>\n");
+    CHECK(tk_input("Go", "Folder:", b, sizeof b) == 0 && !strcmp(b, "D:\\ODX"), "...after a key that moves, typing edits it");
+    strcpy(b, "abc");
+    t_keys("<Home><Del>\n");
+    CHECK(tk_input("Go", "Folder:", b, sizeof b) == 0 && !strcmp(b, "bc"), "...Home, then Del");
+    strcpy(b, "abc");
+    t_keys("<Bksp>z\n");
+    CHECK(tk_input("Go", "Folder:", b, sizeof b) == 0 && !strcmp(b, "z"), "...Backspace first clears it all");
+    strcpy(b, "abc");
+    t_keys("<Esc>");
+    CHECK(tk_input("Go", "Folder:", b, sizeof b) == -1, "Esc: -1");
+    strcpy(b, "");
+    t_keys("0123456789012345678901234\n");
+    CHECK(tk_input("Go", "Folder:", b, sizeof b) == 0 && strlen(b) == sizeof b - 1, "it holds no more than max - 1 characters");
+    strcpy(b, "here");
+    t_keys("");
+    tk_input("Go to", "Type a folder:", b, sizeof b);
+    r = t_find("Type a folder:");
+    CHECK(r > 0 && t_has(r + 1, "here") && t_has(r - 2, " Go to "), "the title on the frame, the label, then the line");
+    CHECK(t_cursor == 1 && t_crow == r + 1 && t_attr(r + 1, t_col(r + 1, "here")) == tk_attr[TK_A_SELECT],
+          "...the cursor on the line, and what is shown first lit");
+    t_nkeys = t_kpos = t_extra = 0;
+    strcpy(b, "");
+    t_keys("<Snap><Esc>");
+    tk_input("Go", "Folder:", b, sizeof b);
+    t_use_snap();
+    r = t_find("Cancel");
+    t_mouse(TK_PRESS, r, t_col(r, "Cancel"));
+    CHECK(tk_input("Go", "Folder:", b, sizeof b) == -1, "a press on Cancel: -1");
+    t_mouse(TK_PRESS, r, t_col(r, "OK"));
+    CHECK(tk_input("Go", "Folder:", b, sizeof b) == 0, "...on OK: 0");
+    t_mouse(TK_PRESS, r, t_col(r, "OK"));
+    t_mouse(TK_PRESS, r, t_col(r, "OK"));
+    strcpy(b, "x");
+    t_keys("<Esc>");
+    CHECK(tk_input("Go", "Folder:", b, sizeof b) == 0 && tk_input("Go", "Folder:", b, sizeof b) == -1,
+          "...and a double press on OK answers one box only");
+    {
+        /* two fields in one dialog, as TOUR.md's exercise builds one */
+        char one[10] = "ab", two[10] = "";
+        TK_Field f1 = { one, sizeof one, 0, 0, 0, 0, 0, 0 }, f2 = { two, sizeof two, 0, 0, 0, 0, 0, 0 };
+        int x1, x2;
+        tk_paint();
+        x1 = tk_field_draw(&f1, 5, 10, 8);
+        x2 = tk_field_draw(&f2, 7, 10, 8);
+        tk_show(0, 0, 0);
+        CHECK(x1 == 12 && x2 == 10 && t_col(5, "ab") == 10 && t_attr(5, 10) == tk_attr[TK_A_SELECT]
+              && t_attr(7, 10) == tk_attr[TK_A_INPUT], "tk_field_draw: a field, its cursor after what it holds");
+        tk_field_key(&f1, 'x');
+        tk_field_key(&f1, 'y');
+        tk_field_key(&f1, TK_LEFT);
+        tk_field_key(&f1, 'z');
+        CHECK(!strcmp(one, "xzy") && !tk_field_key(&f1, TK_ENTER) && !tk_field_key(&f1, TK_TAB),
+              "tk_field_key edits it, and leaves Enter and Tab to the dialog");
+        for (r = 0; r < 12; r++)
+            tk_field_key(&f2, 'a' + r);
+        tk_paint();
+        x2 = tk_field_draw(&f2, 7, 10, 8);
+        tk_show(0, 0, 0);
+        CHECK(strlen(two) == 9 && x2 == 17 && t_char(7, 17) == ' ' && t_char(7, 16) == 'i',
+              "...it holds max - 1, and scrolls so the cursor stays in it");
+        tk_mouse.event = TK_PRESS;
+        tk_mouse.row = 5;
+        tk_mouse.col = 11;
+        CHECK(tk_field_key(&f1, TK_MOUSE) && f1.pos == 1, "...a press on it puts the cursor there");
+    }
+    close_screen();
+}
+
+static const char *const fruit[] = { "Apple", "Banana", "Cherry", "Damson", "Elder" };
+
+static void test_pick(void)
+{
+    int r;
+    puts("A list to pick from");
+    open_screen();
+    t_keys("<Down><Down>\n");
+    CHECK(tk_pick("Fruit", fruit, 5, 0, 3, 10) == 2, "Down, Down, Enter: the third");
+    t_keys("\n");
+    CHECK(tk_pick("Fruit", fruit, 5, 3, 3, 10) == 3, "...item sel lit first");
+    t_keys("<End><Up>\n");
+    CHECK(tk_pick("Fruit", fruit, 5, 0, 3, 10) == 3, "...End, Up");
+    t_keys("d");
+    CHECK(tk_pick("Fruit", fruit, 5, 0, 3, 10) == 3, "...a letter takes the item starting with it");
+    t_keys("<Esc>");
+    CHECK(tk_pick("Fruit", fruit, 5, 0, 3, 10) == -1 && tk_pick("Fruit", fruit, 0, 0, 3, 10) == -1, "...Esc, or no items: -1");
+    t_keys("<Snap><Esc>");
+    tk_pick("Fruit", fruit, 5, 1, 3, 10);
+    t_use_snap();
+    r = t_find("Cherry");
+    CHECK(r == 6 && t_col(3, " Fruit ") > 10 && t_attr(5, 12) == tk_attr[TK_A_LISTSEL] && t_attr(r, 12) == tk_attr[TK_A_DIALOG],
+          "...a box at the row and column given, the lit item in the list's colour");
+    t_mouse(TK_PRESS, r, 13);
+    CHECK(tk_pick("Fruit", fruit, 5, 0, 3, 10) == 2, "a press on an item takes it");
+    t_mouse(TK_PRESS, 20, 70);
+    CHECK(tk_pick("Fruit", fruit, 5, 0, 3, 10) == -1, "...a press outside the box is -1");
+    t_mouse(TK_PRESS, r, 13);
+    t_mouse(TK_PRESS, r, 13);
+    t_keys("<Esc>");
+    CHECK(tk_pick("Fruit", fruit, 5, 0, 3, 10) == 2 && tk_pick("Fruit", fruit, 5, 0, 3, 10) == -1,
+          "...a double press on an item answers one list, not the next");
+    t_keys("<Snap><Esc>");
+    tk_pick("Fruit", fruit, 5, 0, -1, -1);
+    t_use_snap();
+    CHECK(t_find("Apple") > 5 && t_col(t_find("Apple"), "Apple") > 30, "r and c below 0: centred");
+    close_screen();
+}
+
+static const char *const book[] = {
+    "The Test Manual",
+    "",
+    "This manual has two topics.",
+    "It is for the tests.",
+    "",
+    "Moving",
+    "------",
+    "",
+    "Up and Down move.",
+    "",
+    "Leaving",
+    "-------",
+    "Alt+X leaves.",
+    "",
+    NULL
+};
+
+static void test_manual(void)
+{
+    puts("A manual");
+    open_screen();
+    t_keys("<Snap><Esc>");
+    tk_manual(book, NULL);
+    CHECK(t_snap_has(" The Test Manual ") && t_snap_has("This manual has two topics.") && t_snap_has("It is for the tests."),
+          "the contents: the title, then the first paragraph");
+    CHECK(t_snap_has(" 1  Moving ") && t_snap_has(" 2  Leaving "), "...then the topics, numbered");
+    t_keys("\n<Snap><Esc><Esc>");
+    tk_manual(book, NULL);
+    CHECK(t_snap_has("Moving  (1 of 2)") && t_snap_has("Up and Down move.") && !t_snap_has("Alt+X leaves."),
+          "Enter shows the first topic, and only it");
+    t_keys("<Down>\n<Snap><Esc><Esc>");
+    tk_manual(book, NULL);
+    CHECK(t_snap_has("Leaving  (2 of 2)") && t_snap_has("Alt+X leaves."), "...Down, Enter the second");
+    t_keys("\n<Right><Snap><Left><Esc><Snap><Esc>");
+    tk_manual(book, NULL);
+    CHECK(t_snap_has(" 1  Moving ") && t_find("Leaving  (2") < 0, "...Right goes to the next topic; Esc back to the contents");
+    t_keys("<Snap><Esc><Esc>");
+    tk_manual(book, "Leaving");
+    CHECK(t_snap_has("Leaving  (2 of 2)"), "a topic asked for by its title opens at once");
+    t_keys("");
+    tk_manual(book, NULL);
+    CHECK(t_extra == 1, "Esc closes it");
+    close_screen();
+}
+
+/* The list in a window: labels for it. */
+static char list_names[60][16];
+static const char *list_label(int i, void *ctx)
+{
+    (void)ctx;
+    return list_names[i];
+}
+
+static void test_list(void)
+{
+    TK_List l;
+    int i, r;
+    puts("A list in a window");
+    for (i = 0; i < 60; i++)
+        snprintf(list_names[i], sizeof list_names[i], "ITEM%02d", i);
+    open_screen();
+    memset(&l, 0, sizeof l);
+    l.n = 60;
+    tk_paint();
+    tk_list_draw(&l, 2, 1, 10, 20, list_label, NULL, 1);
+    tk_show(0, 0, 0);
+    CHECK(t_col(2, "ITEM00") == 2 && t_has(11, "ITEM09") && !t_has(12, "ITEM10") && t_attr(2, 1) == tk_attr[TK_A_LISTSEL]
+          && t_attr(3, 1) == tk_attr[TK_A_TEXT], "tk_list_draw: h rows of items, a space before each, the selection lit");
+    CHECK(tk_list_key(&l, TK_DOWN) == TK_USED && l.cur == 1 && tk_list_key(&l, TK_END) == TK_USED && l.cur == 59,
+          "Down and End move the selection");
+    tk_list_draw(&l, 2, 1, 10, 20, list_label, NULL, 0);
+    tk_show(0, 0, 0);
+    CHECK(l.top == 50 && t_has(11, "ITEM59") && t_attr(11, 1) == tk_attr[TK_A_SELECT],
+          "...the list scrolls to keep it in view; without the focus it is lit more quietly");
+    tk_list_key(&l, TK_PGUP);
+    CHECK(l.cur == 50, "PgUp goes up a page");
+    tk_list_key(&l, TK_HOME);
+    CHECK(l.cur == 0 && tk_list_key(&l, TK_UP) == TK_USED && l.cur == 0, "Home, and Up at the top stays");
+    CHECK(tk_list_key(&l, TK_ENTER) == TK_CHOSEN && tk_list_key(&l, 'x') == 0, "Enter is TK_CHOSEN; other keys are not the list's");
+    tk_list_draw(&l, 2, 1, 10, 20, list_label, NULL, 1);
+    tk_mouse.event = TK_WHEEL;
+    tk_mouse.row = 5;
+    tk_mouse.col = 5;
+    tk_mouse.wheel = 1;
+    CHECK(tk_list_key(&l, TK_MOUSE) == TK_USED && l.top == 3 && l.cur == 3, "the wheel scrolls by 3, keeping the selection in view");
+    tk_mouse.event = TK_PRESS;
+    tk_mouse.row = 6;
+    tk_mouse.col = 5;
+    tk_mouse_presses++;
+    CHECK(tk_list_key(&l, TK_MOUSE) == TK_USED && l.cur == l.top + 4, "a press on a row selects it");
+    tk_mouse.event = TK_DOUBLE;
+    tk_mouse_presses++;
+    CHECK(tk_list_key(&l, TK_MOUSE) == TK_CHOSEN, "...a double press on it, whose first press was the list's, chooses it");
+    tk_mouse_presses += 2;             /* a press elsewhere (a dialog's), then the second of a double one */
+    CHECK(tk_list_key(&l, TK_MOUSE) == TK_USED, "...one whose first press was not the list's only selects");
+    tk_mouse.event = TK_PRESS;
+    tk_mouse.row = 20;
+    CHECK(tk_list_key(&l, TK_MOUSE) == 0, "a press outside the list is not the list's");
+    memset(&l, 0, sizeof l);
+    CHECK(tk_list_key(&l, TK_DOWN) == TK_USED && l.cur == 0 && tk_list_key(&l, TK_ENTER) == 0,
+          "an empty list: moving does nothing, and Enter chooses nothing");
+    close_screen();
+    (void)r;
+}
+
+/* While the program's shapes are on, a character that is one of their
+ * codes is never drawn as itself by TK: the shapes would make a name that
+ * holds one look like a picture. */
+static int stray_codes(void)
+{
+    int r, c, n = 0;
+    for (r = 0; r < t_rows; r++)
+        for (c = 0; c < t_cols; c++)
+            if ((t_snap[r * t_cols + c] & 0xFF) == 0xC6 || (t_snap[r * t_cols + c] & 0xFF) == 0xB5)
+                n++;
+    return n;
+}
+
+static void test_safe(void)
+{
+    static const char *const odd[] = { "\xC6" "F.TXT", "B\xB5" };
+    static const char *const odd_book[] = { "Odd \xC6", "", "\xB5 in a line.", "", "T\xC6pic", "-----", "x\xB5y", NULL };
+    char b[20];
+    int bad = 0, i;
+    TK_List l;
+    puts("Names holding a picture's code");
+    open_screen();
+    t_shapes_ok = 1;
+    tk_shapes(codes2, 2, dots16, dots8);
+    for (i = 0; i < 7; i++) {
+        t_snapped = 0;
+        switch (i) {
+        case 0: t_keys("<Snap><Esc>"); tk_message("\xC6", "Delete \xC6" "F.TXT?"); break;
+        case 1: t_keys("<Snap><Esc>"); tk_ask("\xB5", "\xC6?", "~\xC6~|\xB5", 0); break;
+        case 2: strcpy(b, "\xC6" "F"); t_keys("<Snap><Esc>"); tk_input("\xC6", "\xB5:", b, sizeof b); break;
+        case 3: strcpy(b, "\xC6" "F"); t_keys("<Right><Snap><Esc>"); tk_input("\xC6", "\xB5:", b, sizeof b); break;
+        case 4: t_keys("<Snap><Esc>"); tk_pick("\xC6", odd, 2, 0, 3, 3); break;
+        case 5: t_keys("<Snap>\n<Snap><Esc><Esc>"); tk_manual(odd_book, NULL); break;
+        case 6:
+            memset(&l, 0, sizeof l);
+            l.n = 2;
+            tk_paint();
+            tk_window(2, 2, 6, 30, "\xC6", 1);
+            tk_list_draw(&l, 3, 3, 4, 28, list_label, NULL, 1);
+            strcpy(list_names[0], odd[0]);
+            tk_list_draw(&l, 3, 3, 4, 28, list_label, NULL, 1);
+            tk_status("\xC6", "\xB5");
+            tk_show(0, 0, 0);
+            t_use_snap();
+            memcpy(t_snap, t_screen, sizeof t_snap);
+            t_snapped = 1;
+            break;
+        }
+        if (!t_snapped || stray_codes()) {
+            printf("  (in case %d)\n", i);
+            bad = 1;
+        }
+    }
+    CHECK(!bad, "with shapes on, the codes are drawn as '.' in messages, questions, inputs, lists, the manual, the rows");
+    close_screen();
+}
+
 /* ---- main ------------------------------------------------------------------------------ */
 
 static char work[200];
@@ -723,6 +1105,13 @@ int main(int argc, char **argv)
     test_ways_out();
     test_menus();
     test_menu_mouse();
+    test_message();
+    test_dialog_double();
+    test_input();
+    test_pick();
+    test_manual();
+    test_list();
+    test_safe();
     printf("\nTK: %d passed, %d failed\n", t_passes, t_fails);
     return t_fails != 0;
 }
