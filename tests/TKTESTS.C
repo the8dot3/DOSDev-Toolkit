@@ -1082,9 +1082,231 @@ static void test_safe(void)
     close_screen();
 }
 
-/* ---- main ------------------------------------------------------------------------------ */
-
+/* ---- files and folders ------------------------------------------------------------------- */
+/* The tree, under the work folder, each top folder a drive:
+ *   C/AUTOEXEC.BAT
+ *   D/PROJ/  LIBS/UTIL.C, SUB/, GFX.C (212 bytes), lower.c, MAIN.C (9,214),
+ *            README.TXT, .hidden
+ *   E/       (empty) */
 static char work[200];
+
+static char *at(const char *rel)
+{
+    static char p[2][400];
+    static int which;
+    which = !which;
+    snprintf(p[which], sizeof p[which], "%s/%s", work, rel);
+    return p[which];
+}
+
+static void make_file(const char *rel, long size)
+{
+    FILE *f = fopen(at(rel), "wb");
+    long i;
+    for (i = 0; f && i < size; i++)
+        fputc('x', f);
+    if (f)
+        fclose(f);
+}
+
+static char *read_file(const char *rel)
+{
+    static char s[4000];
+    FILE *f = fopen(at(rel), "rb");
+    size_t n = 0;
+    if (f) {
+        n = fread(s, 1, sizeof s - 1, f);
+        fclose(f);
+    }
+    s[n] = 0;
+    return s;
+}
+
+static void make_tree(void)
+{
+    static const char *const dirs[] = { "C", "D", "E", "D/PROJ", "D/PROJ/LIBS", "D/PROJ/SUB" };
+    int i;
+    for (i = 0; i < 6; i++)
+        mkdir(at(dirs[i]), 0755);
+    make_file("C/AUTOEXEC.BAT", 10);
+    make_file("D/PROJ/LIBS/UTIL.C", 5);
+    make_file("D/PROJ/GFX.C", 212);
+    make_file("D/PROJ/lower.c", 1);
+    make_file("D/PROJ/MAIN.C", 9214);
+    make_file("D/PROJ/README.TXT", 30);
+    make_file("D/PROJ/.hidden", 2);
+}
+
+static void test_files(void)
+{
+    TK_Entry *e, one;
+    char p[TK_PATH], letters[27];
+    int n, ok;
+    puts("Files and folders");
+    CHECK(tk_dir_read("D:\\PROJ", &e, &n, 0) == 0 && n == 6, "tk_dir_read: the entries, hidden ones left out");
+    ok = n == 6 && !strcmp(e[0].name, "LIBS") && !strcmp(e[1].name, "SUB") && !strcmp(e[2].name, "GFX.C")
+         && !strcmp(e[3].name, "lower.c") && !strcmp(e[4].name, "MAIN.C") && !strcmp(e[5].name, "README.TXT");
+    CHECK(ok && (e[0].attr & TK_FA_DIR) && e[4].size == 9214, "...folders first, then names in any capitals, with sizes");
+    free(e);
+    CHECK(tk_dir_read("D:\\PROJ", &e, &n, TK_DIR_HIDDEN) == 0 && n == 7 && !strcmp(e[2].name, ".hidden")
+          && (e[2].attr & TK_FA_HIDDEN), "...TK_DIR_HIDDEN: hidden ones too");
+    free(e);
+    CHECK(tk_dir_read("D:\\PROJ", &e, &n, TK_DIR_FILES) == 0 && n == 4 && !strcmp(e[0].name, "GFX.C"),
+          "...TK_DIR_FILES: files only");
+    free(e);
+    CHECK(tk_dir_read("D:\\NOPE", &e, &n, 0) == -1 && e == NULL && n == 0, "...a folder that can't be read: -1, nothing");
+    CHECK(tk_dir_read("E:\\", &e, &n, 0) == 0 && n == 0, "...an empty one: 0, and no entries");
+    free(e);
+    CHECK(tk_stat("D:\\PROJ\\GFX.C", &one) == 0 && one.size == 212 && !strcmp(one.name, "GFX.C")
+          && tk_stat("D:\\PROJ\\NONE.C", &one) == -1, "tk_stat: one entry, or -1");
+    CHECK(tk_drives(letters) == 3 && !strcmp(letters, "CDE"), "tk_drives: the drives there are");
+    tk_parent("D:\\A\\B", p);
+    CHECK(!strcmp(p, "D:\\A"), "tk_parent: D:\\A\\B is in D:\\A");
+    tk_parent("D:\\A", p);
+    CHECK(!strcmp(p, "D:\\"), "...D:\\A in D:\\");
+    tk_parent("D:\\", p);
+    CHECK(!strcmp(p, "D:\\") && tk_is_root("D:\\") && !tk_is_root("D:\\A"), "...a root gives itself");
+    tk_join("D:\\A", "X.C", p);
+    CHECK(!strcmp(p, "D:\\A\\X.C"), "tk_join puts a \\ between");
+    tk_join("D:\\", "X.C", p);
+    CHECK(!strcmp(p, "D:\\X.C") && !strcmp(tk_base_name("D:\\A\\X.C"), "X.C") && !strcmp(tk_base_name("D:X.C"), "X.C"),
+          "...but not after a root's; tk_base_name is the last part");
+    if (chdir(at("D/PROJ")) == 0) {
+        tk_cwd(p);
+        CHECK(!strcmp(p, "D:\\PROJ"), "tk_cwd: the current folder as a path");
+    }
+    make_file("D/PROJ/A.TMP", 3);
+    make_file("D/PROJ/B.TMP", 4);
+    CHECK(tk_rename("D:\\PROJ\\A.TMP", "D:\\PROJ\\B.TMP") == -1 && !strcmp(read_file("D/PROJ/B.TMP"), "xxxx"),
+          "tk_rename never replaces a file that is there");
+    CHECK(tk_remove("D:\\PROJ\\B.TMP") == 0 && tk_rename("D:\\PROJ\\A.TMP", "D:\\PROJ\\B.TMP") == 0
+          && !strcmp(read_file("D/PROJ/B.TMP"), "xxx"), "...and renames when the name is free");
+    tk_remove("D:\\PROJ\\B.TMP");
+    {
+        FILE *f = tk_fopen("D:\\PROJ\\MAIN.C", "rb");
+        CHECK(f != NULL && tk_fopen("Q:\\NO.TXT", "rb") == NULL, "tk_fopen opens a file by its TK path");
+        if (f)
+            fclose(f);
+    }
+}
+
+static void test_picker(void)
+{
+    char out[TK_PATH];
+    int r, st;
+    puts("The file picker");
+    open_screen();
+    strcpy(out, "unchanged");
+    t_keys("<Snap><Down><Down>\n");
+    st = tk_pick_file("Open a file", "D:\\PROJ", out);
+    CHECK(t_snap_has(" Open a file ") && t_snap_has("D:\\PROJ") && t_snap_has(" ..") && t_snap_has(" LIBS\\")
+          && t_snap_has(" MAIN.C") && !t_snap_has(".hidden"), "it shows the folder: .., its folders with a \\, its files");
+    CHECK(st == 0 && !strcmp(out, "D:\\PROJ\\GFX.C"), "the first entry after .. lit; Down twice and Enter: GFX.C, with its whole path");
+    t_keys("m\n");
+    CHECK(tk_pick_file("Open", "D:\\PROJ", out) == 0 && !strcmp(out, "D:\\PROJ\\MAIN.C"), "a letter goes to the next name with it");
+    t_keys("\n<Snap>\n");
+    CHECK(tk_pick_file("Open", "D:\\PROJ", out) == 0 && !strcmp(out, "D:\\PROJ\\LIBS\\UTIL.C") && t_snap_has("D:\\PROJ\\LIBS"),
+          "Enter on a folder goes in");
+    t_keys("<Up>\n<Down><Down>\n");
+    CHECK(tk_pick_file("Open", "D:\\PROJ\\LIBS", out) == 0 && !strcmp(out, "D:\\PROJ\\GFX.C"),
+          "...Enter on .. goes up, with the folder it came from lit");
+    strcpy(out, "same");
+    t_keys("<Bksp><Snap><Esc>");
+    st = tk_pick_file("Open", "D:\\PROJ\\LIBS", out);
+    CHECK(st == -1 && !strcmp(out, "same") && t_snap_has(" LIBS\\") && !t_snap_has("D:\\PROJ\\LIBS"),
+          "Backspace goes up too; Esc is -1, and out is left as it was");
+    close_screen();
+
+    open_screen();
+    t_keys("<Up>\n<Snap>c\n\n");
+    st = tk_pick_file("Open", "D:\\", out);
+    CHECK(t_snap_has(" C:") && t_snap_has(" D:") && t_snap_has(" E:"), "at a root, .. is the list of drives");
+    CHECK(st == 0 && !strcmp(out, "C:\\AUTOEXEC.BAT"), "...a drive goes to its root");
+    strcpy(t_dir_fail, "D:\\PROJ\\SUB");
+    t_keys("<Down>\n<Snap>\n<Esc>");
+    st = tk_pick_file("Open", "D:\\PROJ", out);
+    CHECK(st == -1 && t_snap_has("D:\\PROJ\\SUB can't be read."), "a folder that can't be read: a message, and the picker stays");
+    t_dir_fail[0] = 0;
+    t_keys("<Snap><Esc>");
+    tk_pick_file("Open", "D:\\NOPE", out);
+    CHECK(t_snap_has("D:\\ ") && t_snap_has(" PROJ\\"), "a start folder that can't be read: its drive's root");
+    close_screen();
+
+    open_screen();
+    t_keys("<Snap><Esc>");
+    tk_pick_file("Open", "D:\\PROJ", out);
+    t_use_snap();
+    r = t_find(" GFX.C");
+    t_mouse(TK_PRESS, r, 20);
+    t_mouse(TK_PRESS, r, 20);
+    CHECK(r > 0 && tk_pick_file("Open", "D:\\PROJ", out) == 0 && !strcmp(out, "D:\\PROJ\\GFX.C"),
+          "a double press on a file chooses it");
+    tk_mouse_press(r, 20);             /* a press that was not the picker's, as one closing a menu */
+    t_mouse(TK_PRESS, r, 20);
+    t_keys("<Esc>");
+    CHECK(tk_pick_file("Open", "D:\\PROJ", out) == -1, "...but not when its first press was not the picker's");
+    t_wait(1000);
+    t_mouse(TK_PRESS, r, 20);
+    r = t_find("Cancel");
+    t_mouse(TK_PRESS, r, t_col(r, "Open") + 1);
+    CHECK(tk_pick_file("Open", "D:\\PROJ", out) == 0 && !strcmp(out, "D:\\PROJ\\GFX.C"), "a press, then Open: that file");
+    t_mouse(TK_PRESS, r, t_col(r, "Cancel") + 1);
+    CHECK(tk_pick_file("Open", "D:\\PROJ", out) == -1, "...Cancel: -1");
+    close_screen();
+}
+
+static void write_text(const char *rel, const char *text)
+{
+    FILE *f = fopen(at(rel), "wb");
+    if (f) {
+        fputs(text, f);
+        fclose(f);
+    }
+}
+
+static void test_ini(void)
+{
+    TK_Ini ini = { 0 };
+    const char *s;
+    puts("Settings files");
+    mkdir(at("C/CFG"), 0755);
+    write_text("C/CFG/T.INI", "# my settings\r\nicons = yes\r\n\r\n[Colours]\r\nTheme = midnight\r\nodd line\r\n"
+               "theme =  paper  \r\n\r\n[other]\r\nx=1\r\n");
+    CHECK(tk_ini_load(&ini, "C:\\CFG\\T.INI") == 0 && ini.n == 10, "tk_ini_load keeps every line");
+    s = tk_ini_get(&ini, NULL, "ICONS");
+    CHECK(s && !strcmp(s, "yes"), "tk_ini_get: a key in any capitals");
+    s = tk_ini_get(&ini, "colours", "theme");
+    CHECK(s && !strcmp(s, "paper"), "...in a section, the last line for it, without the spaces around");
+    CHECK(!tk_ini_get(&ini, "other", "theme") && !tk_ini_get(&ini, NULL, "none") && !tk_ini_get(&ini, "nowhere", "x"),
+          "...NULL when there is none");
+    tk_ini_set(&ini, "COLOURS", "theme", "solar");
+    tk_ini_set(&ini, "other", "y", "2");
+    tk_ini_set(&ini, "new", "a", "1");
+    tk_ini_set(&ini, NULL, "lines", "50");
+    tk_ini_set(&ini, NULL, "icons", "no");
+    CHECK(tk_ini_save(&ini, "C:\\CFG\\T.INI") == 0, "tk_ini_save: 0");
+    s = read_file("C/CFG/T.INI");
+    CHECK(!strcmp(s, "# my settings\r\nicons = no\r\nlines = 50\r\n\r\n[Colours]\r\nTheme = solar\r\nodd line\r\n"
+                  "theme = solar\r\n\r\n[other]\r\nx=1\r\ny = 2\r\n[new]\r\na = 1\r\n"),
+          "...every line of a key changed, new keys at the end of their section, a new section at the end, the rest as it was");
+    CHECK(access(at("C/CFG/TK$INI.TMP"), F_OK) != 0, "...and no temporary file left");
+    tk_ini_free(&ini);
+    CHECK(ini.n == 0 && ini.line == NULL, "tk_ini_free empties it");
+    CHECK(tk_ini_load(&ini, "C:\\CFG\\T.INI") == 0 && !strcmp(tk_ini_get(&ini, "new", "a"), "1"), "the file reads back");
+    CHECK(tk_ini_save(&ini, "C:\\NOPE\\T.INI") == -1, "a file that can't be written: -1");
+    tk_ini_free(&ini);
+    CHECK(tk_ini_load(&ini, "C:\\CFG\\NONE.INI") == -1 && ini.n == 0, "a file that isn't there: -1, and empty");
+    tk_ini_set(&ini, NULL, "k", "v");
+    CHECK(tk_ini_save(&ini, "C:\\CFG\\NONE.INI") == 0 && !strcmp(read_file("C/CFG/NONE.INI"), "k = v\r\n"),
+          "...which can be filled and written");
+    tk_ini_free(&ini);
+    write_text("C/CFG/LF.INI", "a = 1\nb = 2");
+    CHECK(tk_ini_load(&ini, "C:\\CFG\\LF.INI") == 0 && ini.n == 2 && !strcmp(tk_ini_get(&ini, NULL, "b"), "2"),
+          "lines ending in LF alone, and a last line with no end, are read too");
+    tk_ini_free(&ini);
+}
+
+/* ---- main ------------------------------------------------------------------------------ */
 
 int main(int argc, char **argv)
 {
@@ -1112,6 +1334,10 @@ int main(int argc, char **argv)
     test_manual();
     test_list();
     test_safe();
+    make_tree();
+    test_files();
+    test_picker();
+    test_ini();
     printf("\nTK: %d passed, %d failed\n", t_passes, t_fails);
     return t_fails != 0;
 }

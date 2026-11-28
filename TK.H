@@ -367,11 +367,15 @@ typedef struct { char **line; int n; } TK_Ini;
 #define TK_INI_MAX 16384L
 int  tk_ini_load(TK_Ini *ini, const char *path);
 /* The value of the last line for key in section (NULL: in any section,
- * or before the first), or NULL if there is none. */
+ * or before the first), without spaces around it, or NULL if there is
+ * none. The value is in a buffer the next tk_ini_get uses again; it is
+ * cut at 511 characters. */
 const char *tk_ini_get(const TK_Ini *ini, const char *section, const char *key);
-/* Every line for key in section gets the value (so the last one, which
- * counts, does); if there is none, a line is added at the end of the
- * section, or a new section at the end of the file. */
+/* Every line for key in section (NULL: in any section) gets the value,
+ * as "key = value", so the last one, which counts, does. If there is
+ * none, a line is added after the section's last line that is not blank
+ * (NULL: the lines before the first section), or, for a section the file
+ * hasn't, the section and the line at the end of the file. */
 void tk_ini_set(TK_Ini *ini, const char *section, const char *key, const char *value);
 /* Writes the file, with CR LF line ends: first under a temporary name
  * beside it (TK$INI.TMP), which takes the file's name only once it is
