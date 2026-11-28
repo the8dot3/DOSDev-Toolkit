@@ -62,7 +62,7 @@ Two changes are more than a name:
 
 - **The file work's platform calls.** DS's `OPS.C` needs
   `plat_set_attr`, `plat_free`, `plat_long_names` and `plat_true_name`,
-  and `OPEN.C` needs `plat_which` and `plat_drive_dir`. TK 0.1 has none
+  `OPEN.C` needs `plat_which`, and `PANEL.C` needs `plat_drive_dir`. TK 0.1 has none
   of them, and only `TKDOS.C` may know DOS. Either TK gains them (they
   are DS's code, and could come over unchanged), or DS keeps a small
   `DOS` file of its own beside `TKDOS.C`, which breaks the rule that one
@@ -85,6 +85,8 @@ Two changes are more than a name:
   title is `\xF0`), and F10 lights the second title, File. TK's F10
   lights the first. TK would need to know which title F10 lights, or DS
   would put File first.
+- **`tk_pick_file`'s flags.** DS shows hidden files when View > Hidden
+  files is on; it would pass `TK_DIR_HIDDEN` then.
 - **A second key for an item.** DS's `shortcuts` table gives Delete two
   keys, F8 (the one its item shows) and Del. In TK, an item has one key.
   DS would keep Del in its own `key` function.

@@ -12,6 +12,7 @@ lines move.
 
 ## Contents
 
+0. The C you will meet
 1. The platform split, and why
 2. Cells and colour roles
 3. The event loop
@@ -22,6 +23,104 @@ lines move.
 8. How to test a TK program
 9. Exercises
 10. Glossary
+
+---
+
+## 0. The C you will meet
+
+TK uses a few pieces of C that a first book on C may leave for later.
+Here is each one, with an example from TK's own code and where it is.
+
+**`typedef struct`: several values as one, with a name.** `TK.H` says
+what a list in a window is:
+
+```c
+typedef struct { int n, cur, top, own_press, r, c, h, w; } TK_List;
+```
+
+`struct { ... }` puts eight `int`s together; `typedef ... TK_List` gives
+that a name, so the code can say `TK_List list;` (HELLO.C) and then
+`list.cur`, the item lit.
+
+**`enum`: names for numbers.** HELLO names its commands:
+
+```c
+enum { CMD_OPEN = 1, CMD_EXIT, CMD_MANUAL, CMD_ABOUT };
+```
+
+`CMD_OPEN` is 1, and each name after it is one more: `CMD_EXIT` is 2,
+and so on. The code then says `cmd == CMD_EXIT`, not `cmd == 2`. `TK.H`
+does the same for the keys (`TK_UP = 0x100, TK_DOWN, ...`) and for
+`tk_list_key`'s answers (`enum { TK_USED = 1, TK_CHOSEN = 2 };`).
+
+**Pointers, and `->`.** A pointer holds where a value is, not the value.
+`tk_list_key(TK_List *l, int k)` (`TKDIALOG.C`) is given the address of
+the program's list, so it can change the program's own `cur`:
+`l->cur++` means "the `cur` of the list `l` points to, one more". HELLO
+passes the address with `&`: `tk_list_key(&list, k)`.
+
+**Pointers to functions.** A function has an address too, and a variable
+can hold it. `TK_App`'s fields are such variables (`TK.H`):
+
+```c
+    void (*draw)(void);
+    void (*command)(int cmd);
+    int  (*key)(int k);
+```
+
+Read `void (*draw)(void)` as "`draw` is a pointer to a function that
+takes nothing and returns nothing". HELLO fills them with its own
+functions, `{ menus, key_row, draw, command, key }`, and TK calls them
+without knowing their names: `tk_app->draw();` (`tk_paint` in
+`TKMAIN.C`). A menu item's hook is the same idea, `int (*ticked)(int
+cmd);`: a function TK calls to ask whether the item is ticked, or `NULL`
+for none.
+
+**`void *ctx`: a pointer to anything.** `tk_list_draw` asks a function
+for each row's label, `const char *(*label)(int i, void *ctx)`, and
+passes it the `ctx` the program gave, untouched. TK does not know what
+it points to; the label function does, and turns it back into its own
+type. The file picker's does (`pick_label` in `TKFILES.C`):
+
+```c
+    Picker *p = ctx;
+```
+
+HELLO needs nothing there, passes `NULL`, and says it does not use it:
+`(void)ctx;`.
+
+**`const char *const *`: a list of strings nobody changes.** A string in
+C is a `char *`, a pointer to its first character. An array of strings is
+then a pointer to `char *`s. `tk_pick` takes one
+(`const char *const *items`): the first `const` says the characters are
+not changed, the second that the pointers in the list are not changed
+either. HELLO's manual is such a list:
+`static const char *const manual[] = { "HELLO's manual", "", ... NULL };`.
+
+**`static`, two meanings.** At the top of a file, `static int taken;`
+(`TKMAIN.C`) makes a variable only that file can see: no other file can
+change whether TK has the screen. Inside a function, `static` keeps a
+variable from one call to the next: `static int at_exit;` in `tk_init`
+is 0 the first time, and stays 1 after TK has registered `tk_done` with
+`atexit`, so it is registered only once.
+
+**`volatile sig_atomic_t`: a variable a signal handler may set.** The
+crash handler (`crashed` in `TKMAIN.C`) begins:
+
+```c
+    static volatile sig_atomic_t busy;
+```
+
+A signal can arrive between any two instructions. `sig_atomic_t` is a
+type the machine reads and writes in one step, so the handler never
+sees half a value; `volatile` tells the compiler to read it from memory
+each time, not from a copy it kept. `busy` stops the handler from
+running twice if putting the screen back crashes too.
+
+**Bits in a key.** `TK_ALT | 'X'` is Alt+X: `|` sets the bits of
+`TK_ALT` (0x4000) in the number of the letter X. `TK_KBASE(k)`, which is
+`((k) & 0x0FFF)`, keeps only the low bits: the key without Shift, Ctrl
+and Alt.
 
 ---
 
@@ -177,20 +276,24 @@ the first press of a double one may just have closed a menu, and the
 second is not meant as a key (chapter 5).
 
 **Writing your own loop.** A program does not have to use `tk_run`.
-These lines do the same:
+These lines are exactly what `tk_run` does, so they do the same, and
+they end when the program calls `tk_quit`:
 
 ```c
-for (;;) {
-    if (!tk_pending()) {
+tk_paint();
+tk_show(0, 0, 0);
+while (tk_running()) {
+    tk_handle(tk_key());
+    if (tk_running() && !tk_pending()) {
         tk_paint();
         tk_show(0, 0, 0);
     }
-    k = tk_key();
-    if (k == (TK_ALT | 'X'))
-        break;
-    tk_handle(k);
 }
 ```
+
+A program can put its own work in the loop, before or after
+`tk_handle`. The host tests run this loop by hand (`test_own_loop`) and
+check that it gives every key and stops on Alt+X.
 
 ## 4. How the menu table becomes a menu
 
@@ -315,10 +418,12 @@ What Enter (or a double press, or Open) does depends on the item:
   picker stays where it was (`pick_go` changes nothing until the new
   folder has been read).
 - A file is the answer: its whole path goes in `out` and the picker
-  returns 0.
+  returns 0. A path longer than TK takes (259 characters) is not
+  returned: `tk_join` says it does not fit, and a message says so.
 
-Backspace is a shortcut for `..`, and a letter lights the next item
-starting with it. If the start folder can't be read, the picker shows
+Hidden files are left out unless the last argument, `flags`, is
+`TK_DIR_HIDDEN`; HELLO passes 0. Backspace is a shortcut for `..`, and
+a letter lights the next item starting with it. If the start folder can't be read, the picker shows
 its drive's root, and if that can't be read either, the drives.
 
 On DOS, reading a drive with no disk in it would normally stop
@@ -351,7 +456,9 @@ static void restore_screen(void)
 | Out of memory | `out_of_memory` | `restore_screen` once, "Out of memory.", `exit(3)` |
 | A crash: SIGSEGV, SIGFPE, SIGABRT, SIGILL | `crashed` | `restore_screen` once, then the signal again |
 | Running a program | `tk_exec`, `tk_plat_run` | the shapes, then `leave_screen`; `come_back` and `tk_screen_again` after |
-| Ctrl+C, Ctrl+Break | `tk_init`, `tk_plat_init` | nothing: they are keys, not a way out |
+| Ctrl+C | `tk_init`, `tk_plat_init` | nothing: it is a key, not a way out |
+| Ctrl+Break | `tk_init`, `tk_plat_init` | nothing at all: not a way out, and not a key |
+| `exit()`, or a return from `main`, without `tk_done` | `atexit` | `tk_done` |
 
 The crash handler:
 
@@ -377,11 +484,29 @@ happened, now on a normal screen.
 the heap may be damaged. (DS's `plat_done` freed its copy of the screen;
 its own tour listed that as a rough edge.)
 
-**Ctrl+C is a key.** In C on DOS, Ctrl+C normally raises SIGINT, which
-ends the program. DS uses Ctrl+C as Copy, and a TK program may too. So
-`tk_plat_init` tells DJGPP not to turn Ctrl+C and Ctrl+Break into a signal
-(`__djgpp_set_ctrl_c(0)`), and `tk_init` ignores SIGINT as well. Both are
-put back by `tk_done`.
+**Ctrl+C is a key; Ctrl+Break does nothing.** In C on DOS, Ctrl+C
+normally raises SIGINT, which ends the program. DS uses Ctrl+C as Copy,
+and a TK program may too. So `tk_plat_init` tells DJGPP not to turn
+Ctrl+C into a signal (`__djgpp_set_ctrl_c(0)`), and Ctrl+C reaches the
+program as `TK_CTRL | 'C'`.
+
+Ctrl+Break is not covered by that call. DJGPP's `<sys/exceptn.h>` keeps
+it apart: in `__djgpp_hwint_flags`, the flag 1 turns off Ctrl+C's
+signal, and the flag 2 makes Ctrl+Break only counted. `__djgpp_set_ctrl_c`
+sets only the flag 1 (its code in DJGPP's library does no more), so DJGPP still
+raises SIGINT for Ctrl+Break. That is why `tk_init` ignores SIGINT as
+well. The BIOS also puts a key word of 0000h in its buffer for
+Ctrl+Break, which `translate` in `TKDOS.C` turns into `TK_NONE`, and
+`tk_plat_key` passes over it. So Ctrl+Break neither stops the program
+nor reaches it as a key. The pretend DOS checks the 0000h part; the
+SIGINT part comes from DJGPP's header and library, and has not been
+tried on a real DOS. Both settings are put back by `tk_done`.
+
+**Ending without `tk_done`.** If a program calls `exit()`, or returns
+from `main`, while TK has the screen, `tk_done` still runs: `tk_init`
+registers it with `atexit`, the C library's list of functions to call
+when the program ends. `tk_done` does nothing if the screen was given
+back already, so a program that calls it itself is not hurt.
 
 **The critical-error handler.** When a drive isn't ready, DOS calls
 interrupt 24h, whose usual handler asks "Abort, Retry, Fail?" over the
@@ -586,6 +711,10 @@ that presses Tab, Down and Enter, and checks the message.
 
 ## 10. Glossary
 
+**atexit.** A C library call that adds a function to the list called
+when the program ends by `exit` or by returning from `main`. `tk_init`
+adds `tk_done`.
+
 **Attribute.** The colour byte of a text cell: foreground + 16 ×
 background.
 
@@ -605,6 +734,10 @@ blocks at B0h-DFh. TK draws its frames with it.
 **Command.** A number a program gives each menu item. TK calls the
 program's `command` function with it.
 
+**const.** Says a value is not changed through this name. In
+`const char *const *items`, neither the characters nor the pointers to
+them are.
+
 **Critical error.** DOS's name for a device error, such as a drive with
 no disk. DOS calls interrupt 24h to ask what to do.
 
@@ -617,8 +750,14 @@ in protected mode.
 **Double press.** A second press of the mouse button on the same cell
 within 400 ms of the first.
 
+**enum.** A list of named integer constants: `enum { TK_USED = 1,
+TK_CHOSEN = 2 };`.
+
 **Focus.** The part of the screen that gets the keys. A window with the
 focus has a double frame.
+
+**Function pointer.** A variable holding the address of a function,
+which can be called through it: `TK_App`'s `draw`, `command` and `key`.
 
 **Hot letter.** The letter of a label that chooses it, written between
 `~` signs: `"~O~pen"`.
@@ -628,6 +767,10 @@ called with registers set up.
 
 **Platform.** The part of TK that talks to the machine: `TKDOS.C` on DOS,
 `host/TKHOST.C` in the tests.
+
+**Pointer.** A variable holding the address of another. `TK_List *l`
+points at a list; `l->cur` is that list's `cur`; `&list` is the address
+of `list`.
 
 **Real mode, protected mode.** Two modes of the 386. DOS and the BIOS run
 in real mode; DJGPP programs run in protected mode and visit real mode
@@ -639,14 +782,29 @@ which attribute each role has.
 **Sanitizer.** A compiler option that adds checks to a program, so it
 stops at the first memory error or undefined behaviour and says where.
 
+**sig_atomic_t, volatile.** A type a signal handler can set safely, and
+a word telling the compiler to read the variable from memory each time.
+`crashed` keeps `busy` so.
+
 **Signal.** A message to a running C program, such as SIGSEGV (a bad
 memory access) or SIGINT (Ctrl+C). A handler function can catch it.
 
 **Stand-in.** Code that keeps the same promises as the real thing, in
 another way, for tests: `host/TKHOST.C` stands in for `TKDOS.C`.
 
+**static.** On a variable or function at the top of a file: only that
+file sees it. On a variable inside a function: it keeps its value from
+one call to the next.
+
+**struct, typedef.** `struct` puts several values together; `typedef`
+gives a type a name: `typedef struct { ... } TK_List;`.
+
 **Text mode.** A display mode where the screen is a grid of cells, drawn
 by the video card from a font. Mode 3 is 80 × 25 in colour.
 
 **Theme.** A set of colours for the roles: Borland blue, Midnight,
 Paper, Solar, or "Follow DOSDev".
+
+**void \*.** A pointer to anything. It is passed along untouched and
+turned back into its own type where it is used, as `pick_label` does
+with its `ctx`.

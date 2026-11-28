@@ -92,7 +92,9 @@ is at the top (`top`).
 
 **Commands.** TK calls `command` with the command of the item chosen,
 from a menu or by its key. `CMD_OPEN` runs the file picker,
-`tk_pick_file`, which returns 0 and the chosen file's path. `CMD_EXIT`
+`tk_pick_file`, which returns 0 and the chosen file's path (its last
+argument, 0, leaves hidden files out; `TK_DIR_HIDDEN` would show them).
+`CMD_EXIT`
 calls `tk_quit`, which ends the main loop.
 
 **Keys.** Every other key goes to `key`. HELLO gives it to its list:
@@ -131,8 +133,9 @@ TK's main loop with `tk_run`, and gives the screen back with `tk_done`:
 three functions.
 
 If HELLO crashes, TK still puts the screen, the colours and the character
-shapes back before DOS says what happened. Ctrl+C does not stop it: TK
-makes Ctrl+C a key like any other.
+shapes back before DOS says what happened; and if it ends by `exit()`
+without `tk_done`, TK still gives the screen back. Ctrl+C does not stop
+it: TK makes Ctrl+C a key like any other. Ctrl+Break does nothing.
 
 ## Building and testing
 
