@@ -1,0 +1,652 @@
+# A tour of TK 0.1
+
+This tour is for reading beside the source. It explains how each part of
+TK works and why it is built that way. Many of the reasons are lessons
+DS learnt from its reviews; where that is so, the tour says what went
+wrong first.
+
+Read `examples/HELLO.C` first (the `README.md` walks through it), then
+`TK.H`, then this tour, with the `.C` file each chapter names open beside
+it. Functions are named, not line numbers, so the tour stays true when
+lines move.
+
+## Contents
+
+1. The platform split, and why
+2. Cells and colour roles
+3. The event loop
+4. How the menu table becomes a menu
+5. A dialog is a small loop inside the big one
+6. The file picker
+7. A safe exit, on every way out
+8. How to test a TK program
+9. Exercises
+10. Glossary
+
+---
+
+## 1. The platform split, and why
+
+**The problem.** A DOS program talks to DOS, the BIOS, the VGA card and
+a mouse driver. None of these exist on Linux, where the tests run. If DOS
+calls were spread through the code, nothing could be tested without a
+real DOS machine.
+
+**How.** All of TK's talk with the machine goes through a short list of
+calls, all named `tk_plat_...`, declared at the end of `TK.H`: take and
+give back the screen, show the cells, read a key, the clock, the colours,
+character shapes, the lines, read a folder, open a file, run a program.
+Each has a comment saying what it promises. Two files keep the promises:
+
+```
+                  TK.H  (the promises)
+                 /                    \
+          TKDOS.C                      host/TKHOST.C
+   INT 10h, 16h, 21h, 33h              keys from a script
+   VGA ports, DJGPP's library          a screen kept in memory
+   real DOS folders                    drives = folders under a test root
+```
+
+`make` compiles `TKDOS.C` into `HELLO.EXE`. The tests compile
+`host/TKHOST.C` instead. Every other file of TK, and every program built
+on TK, is the same in both.
+
+**Why this way.** It is the oldest way to make a program testable: put
+the outside world behind a small interface, and give the tests a stand-in
+for it. The cost is discipline. Anything that knows DOS goes into
+`TKDOS.C`, even a small thing. For example, opening a file: on DOS a TK
+path such as `D:\PROJ\MAIN.C` is the file's real name, so
+`tk_plat_fopen` in `TKDOS.C` is C's `fopen`. On Linux there is no drive
+D:, so `host/TKHOST.C` maps `D:\PROJ\MAIN.C` to a folder under the
+test's scratch folder. DS did that mapping inside its `FS.C`, under
+`#ifdef DS_TEST`; TK moves it into the platform, so `TKFILES.C` and
+`TKINI.C` have no test code at all.
+
+`TKDOS.C` cannot run on Linux as it is, but it is tested twice there.
+`tests/run.sh` type-checks it against stand-ins for DJGPP's headers
+(`tests/stubs/`), and `tests/DOSMOCK.C` runs it against a pretend DOS
+(chapter 8).
+
+## 2. Cells and colour roles
+
+**The problem.** Drawing must be cheap, easy to reason about, and the
+same on DOS and in the tests.
+
+**How: cells.** In text mode the PC's video memory is already an array:
+one 16-bit **cell** per character position, the character in the low
+byte, its colour (its **attribute**) in the high byte. TK keeps its own
+array of the same shape, `tk_cells`, `tk_rows` by `tk_cols`, and draws
+only into that (`TKSCREEN.C`). The cell for row `r`, column `c` is
+`tk_cells[r * tk_cols + c]`.
+
+An attribute is a foreground colour plus 16 times a background colour:
+
+```
+ attribute 0x1E  =  0001 1110
+                    bg 1 fg 14    yellow on blue: text in Borland blue
+ cell = 'A' | 0x1E << 8 = 0x1E41
+```
+
+Every drawing call ends in `tk_put`, which writes one cell and does
+nothing outside the screen. `tk_text`, `tk_hot`, `tk_fill`, `tk_box`,
+`tk_border`, `tk_shadow` and `tk_window` are built on it. Then
+`tk_show` hands the whole array to the platform, and `tk_plat_show`
+(`TKDOS.C`) writes only the rows that changed since the last time. So
+the drawing code can be simple (draw everything, every time) and the
+screen is still fast.
+
+**How: roles.** A program never writes a colour number. It writes a
+role: `tk_attr[TK_A_MENU]`, `tk_attr[TK_A_DIALOG]`. The roles are DE's and
+DS's, in their order, with `TK_` in front, so the same names mean the
+same parts in all three. `tk_theme_set` fills `tk_attr` from one of three
+rows of a table in `TKSCREEN.C`: Borland blue, a dark palette, a light
+palette.
+
+Inside DOSDev, the variable `DOSDEV_PALETTE` holds 96 hex digits, the
+red, green and blue of each of the 16 colours. Theme 0, "Follow DOSDev",
+gives the VGA those colours (`tk_plat_palette`) and picks the dark or the
+light row by how bright colour 1, the window background, is. With no
+`DOSDEV_PALETTE`, or one that is not exactly 96 hex digits, or one that
+is the PC's own colours, theme 0 is Borland blue, and TK changes no
+colours at all.
+
+**Character shapes.** On a VGA a program can redraw up to 32 characters
+with `tk_shapes`, for small pictures such as icons. TK keeps a copy, so
+it can give them again after anything that puts the VGA's own shapes
+back (50 lines, another program). There is a catch, which DS found: a
+file's name may hold one of those characters, and would then look like a
+picture. So while shapes are on, `tk_text` draws those characters as `.`
+(`tk_safe`), and so does every dialog. Only `tk_put` draws them as they
+are, which is what a program uses to draw its pictures.
+
+## 3. The event loop
+
+**The problem.** A program waits for a key or the mouse, acts on it, and
+shows the result, until it is told to stop.
+
+**How.** `tk_run` (`TKMAIN.C`) is that loop:
+
+```c
+int tk_run(void)
+{
+    running = 1;
+    tk_paint();
+    tk_show(0, 0, 0);
+    while (running) {
+        tk_handle(tk_key());
+        if (running && !tk_pending()) {
+            tk_paint();
+            tk_show(0, 0, 0);
+        }
+    }
+    return 0;
+}
+```
+
+- `tk_key` waits for the next key or mouse event. Keys are plain `int`s:
+  a character, a code such as `TK_F1`, and `TK_SHIFT`, `TK_CTRL` or
+  `TK_ALT` added as bits (`TK_ALT | 'X'` is Alt+X). A mouse event is
+  `TK_MOUSE`, with the details in `tk_mouse`.
+- `tk_handle` gives the key to the menus first, then to the program's
+  `key` function, then looks for a menu item with that key.
+- `tk_paint` draws everything into the cells from nothing: the bar, the
+  desktop, the program (its `draw` function), the status row, the key
+  row.
+
+Two small rules matter.
+
+**Draw only when no key is waiting.** If you hold Down, keys come faster
+than a whole screen can be drawn. `tk_run` takes them all first and draws
+once, so the light never runs on after you let go.
+
+**Keys change data; drawing reads it.** HELLO's `key` changes
+`list.cur`, a number, and draws nothing. The next `tk_paint` calls
+`draw`, which reads `list.cur`. Because of this split, TK can draw the
+program at any moment, under any menu or dialog, without the dialog
+knowing anything about the program.
+
+**The mouse.** The platform reports changes of the button: `TK_PRESS`,
+`TK_RELEASE`, `TK_DRAG`, `TK_WHEEL`, and `TK_DOUBLE`. Both platforms send
+every press through one function, `tk_mouse_press`, so the rule for a
+double press is in one place: a second press on the same cell within 400
+ms. Then it forgets the first, so a third press is single again.
+
+**The key row.** `tk_key` turns a single press on an item of the key row
+into that item's key. A press on "F1 Help" is F1. Only a single press:
+the first press of a double one may just have closed a menu, and the
+second is not meant as a key (chapter 5).
+
+**Writing your own loop.** A program does not have to use `tk_run`.
+These lines do the same:
+
+```c
+for (;;) {
+    if (!tk_pending()) {
+        tk_paint();
+        tk_show(0, 0, 0);
+    }
+    k = tk_key();
+    if (k == (TK_ALT | 'X'))
+        break;
+    tk_handle(k);
+}
+```
+
+## 4. How the menu table becomes a menu
+
+**The problem.** Every program needs a menu bar, and they all behave the
+same: F10, Alt and a letter, the arrows, Enter, the mouse. Only the items
+differ.
+
+**How.** The program gives tables (`TK_Menu`, `TK_Item` in `TK.H`) and
+`TKMENU.C` does the rest:
+
+- `tk_menu_bar` draws row 0: each title with a space either side, and
+  keeps where each one starts (`bar_x`) and how wide it is (`bar_w`), for
+  the mouse.
+- `build` makes the list of items as they are now: it leaves out an item
+  whose `shown` hook says 0, and a line between items that would then be
+  first, last, or next to another line.
+- `menu_run` is one open menu. It works out the box's width from the
+  longest label and key, draws the program (`tk_paint`), the bar with
+  this title lit, the box, each item (a tick first if its `ticked` hook
+  says 1), and waits for a key. Up and Down skip the lines; Left and
+  Right open the next menu; Enter or an item's letter returns its
+  command.
+- `bar_run` is F10: the bar alone, the first title lit, until Enter,
+  Down or a letter opens a menu.
+- `tk_menu_key` is the door from the main loop. For F10, Alt and a
+  title's letter, or a press on a title, it runs the menus and returns
+  the command chosen, or 0 if none. For any other key it returns -1 and
+  does nothing, so `tk_handle` knows to pass the key on.
+
+The item's `key` field ties the menu to the keyboard. `tk_handle` looks
+through every item that is shown; if its key is the one pressed, the
+program's `command` gets that item's command. So a menu item and its key
+always run the same code, and the key shown at the item's right is the
+key that works.
+
+**The mouse in a menu.** A press on a title opens that menu. Inside it,
+pressing and letting go on an item chooses it, so you can also press on
+the title, drag down, and let go. A press outside the menu closes it. A
+press on the open menu's own title closes it too, but only a single
+press: if the second press of a double one closed the menu again, a
+double click on "File" would open and close it, and look as if nothing
+happened.
+
+## 5. A dialog is a small loop inside the big one
+
+**The problem.** A program asks a question in the middle of its work and
+wants the answer as a return value, like any other function.
+
+**How.** Each dialog in `TKDIALOG.C` runs its own loop until it has an
+answer. `box_run`, behind `tk_message` and `tk_ask`, is the pattern:
+
+```
+ work out the box's size once
+ for (;;) {
+     tk_paint();            draw the program, as the main loop would
+     tk_frame(...);         draw the box over it
+     ...the text and the buttons...
+     tk_show(0, 0, 0);
+     k = tk_plat_key();     wait
+     Enter: return the lit button;  Esc: return -1
+     Left, Right, Tab: move the light;  a hot letter or a press: return that button
+ }
+```
+
+Because each dialog calls `tk_paint` first, it needs to know nothing
+about what is under it. And because it is a function that returns, the
+program's code reads in order:
+
+```c
+if (tk_ask("Delete", "Delete MAIN.C?", "~D~elete|Cancel", 1) == 0)
+    ...delete it...
+```
+
+The last argument, 1, lights Cancel first, so Enter alone deletes
+nothing. DS lights the button that does nothing wherever something would
+be replaced or removed, and a program on TK should do the same.
+
+Dialogs read keys with `tk_plat_key`, not `tk_key`, so a press on the
+key row under a dialog is not turned into a key. If it were, a press on
+HELLO's "Enter Size" under a message would answer the message.
+
+**Single presses only.** Every dialog acts on `TK_PRESS` and does
+nothing with `TK_DOUBLE`. This is a lesson from DS's final review. At
+first DS's dialogs took both. A double click on Replace then did this:
+the first press answered "ONE.TXT is already there", the box closed, the
+next box ("TWO.TXT is already there") opened in the same place, and the
+second press answered that one too, a question the user never read. The
+mouse driver knows nothing about dialogs; only the program can tell that
+the two presses belong to different questions. TK's test
+`test_dialog_double` checks exactly this case.
+
+A list goes one step further. `tk_list_key` opens a row on a double press
+only if the press before was the list's own. `tk_mouse_presses` counts
+every press anywhere, and the list keeps the count at its own last single
+press (`own_press`). If that is one less than now, the first press was on
+this list. If not, it was on something else, perhaps the button of a box
+that has just closed over the list.
+
+**Building your own.** The dialogs are made of public parts: `tk_frame`
+(the box), `tk_button`, and `TK_Field` with `tk_field_draw` and
+`tk_field_key` (a line to type). `tk_input` is a frame, a label, one
+field and two buttons. Exercise 2 builds a dialog with two fields.
+
+## 6. The file picker
+
+`tk_pick_file` (`TKFILES.C`) is a dialog like the others, with one more
+piece of state: the folder it shows. It is a box with three parts: the
+folder's path, a `TK_List` of its entries, and Open and Cancel.
+
+The list's first item is always `..`. Then come the folders, each with a
+`\` after its name, then the files, in the order `tk_dir_read` gives:
+folders first, then names compared without regard to capitals. When the
+picker shows a folder, the first entry after `..` is lit.
+
+What Enter (or a double press, or Open) does depends on the item:
+
+- `..` goes up a folder (`pick_up`), and lights the folder it came from,
+  so you can go back in with Enter.
+- At a drive's root, `..` goes to the list of drives (`C:`, `D:` ...);
+  a drive goes to its root.
+- A folder goes in. If it can't be read, a message says so and the
+  picker stays where it was (`pick_go` changes nothing until the new
+  folder has been read).
+- A file is the answer: its whole path goes in `out` and the picker
+  returns 0.
+
+Backspace is a shortcut for `..`, and a letter lights the next item
+starting with it. If the start folder can't be read, the picker shows
+its drive's root, and if that can't be read either, the drives.
+
+On DOS, reading a drive with no disk in it would normally stop
+everything with "Abort, Retry, Fail?". TK's critical-error handler
+(chapter 7) makes the read just fail, so the picker can say "A:\ can't be
+read." and carry on.
+
+## 7. A safe exit, on every way out
+
+**The problem.** TK changes the PC's state: the colours, the character
+shapes, the number of lines, the mouse pointer, the cursor, the handler
+DOS calls for a drive that isn't ready. Whatever way the program ends, or
+when it runs another program, all of it must be put back. A program that
+crashes and leaves the screen in blue with odd characters is not just
+ugly: the user cannot read what DOS says next.
+
+**How.** One function puts it all back, `restore_screen` in `TKMAIN.C`:
+
+```c
+static void restore_screen(void)
+{
+    tk_screen_done();      /* the shapes, then the colours TK found */
+    tk_plat_done();        /* DOS's lines, mouse, cursor, screen, handler, Ctrl+C */
+}
+```
+
+| Way out | Where | What runs |
+| --- | --- | --- |
+| `tk_done` | `TKMAIN.C` | `restore_screen`, and the signal handlers as they were |
+| Out of memory | `out_of_memory` | `restore_screen` once, "Out of memory.", `exit(3)` |
+| A crash: SIGSEGV, SIGFPE, SIGABRT, SIGILL | `crashed` | `restore_screen` once, then the signal again |
+| Running a program | `tk_exec`, `tk_plat_run` | the shapes, then `leave_screen`; `come_back` and `tk_screen_again` after |
+| Ctrl+C, Ctrl+Break | `tk_init`, `tk_plat_init` | nothing: they are keys, not a way out |
+
+The crash handler:
+
+```c
+static void crashed(int sig)
+{
+    static volatile sig_atomic_t busy;
+    signal(sig, SIG_DFL);
+    if (!busy && taken) {
+        busy = 1;
+        restore_screen();
+    }
+    raise(sig);
+}
+```
+
+It sets the signal back to what it does by default, puts the screen back
+(once: if putting it back crashes too, `busy` stops a loop), and raises
+the same signal again. So DJGPP still prints its usual report of what
+happened, now on a normal screen.
+
+`tk_plat_done` frees nothing, because it also runs after a crash, when
+the heap may be damaged. (DS's `plat_done` freed its copy of the screen;
+its own tour listed that as a rough edge.)
+
+**Ctrl+C is a key.** In C on DOS, Ctrl+C normally raises SIGINT, which
+ends the program. DS uses Ctrl+C as Copy, and a TK program may too. So
+`tk_plat_init` tells DJGPP not to turn Ctrl+C and Ctrl+Break into a signal
+(`__djgpp_set_ctrl_c(0)`), and `tk_init` ignores SIGINT as well. Both are
+put back by `tk_done`.
+
+**The critical-error handler.** When a drive isn't ready, DOS calls
+interrupt 24h, whose usual handler asks "Abort, Retry, Fail?" over the
+program's screen. While TK has the screen, a handler of its own answers
+"Fail", so the call that met the error just fails. It is 16 bytes of
+real-mode code, copied into DOS memory by `crit_install` (`TKDOS.C`),
+because DOS calls it in real mode. It is taken out while another program
+runs, so that program sees DOS's usual question, and put back after.
+
+**Running another program.** `tk_exec` puts the VGA's own shapes back,
+then `tk_plat_run` gives the screen to DOS (`leave_screen`: DOS's
+handler, the mouse pointer off, DOS's lines, colours, cursor and screen),
+runs the program with `system`, and takes the screen back (`come_back`:
+TK's video mode if the program changed it, TK's lines, colours, mouse and
+handler). Then `tk_screen_again` makes the cells again at the screen's
+size and gives the program's shapes again. TK tells the platform its
+lines when it starts (`tk_init` calls `tk_plat_lines`), so that after a
+program that leaves 50 lines, the screen comes back with TK's.
+
+## 8. How to test a TK program
+
+**The stand-in platform.** `host/TKHOST.C` keeps every promise of the
+`tk_plat_` calls, Linux's way:
+
+- **Keys** come from a queue the test fills with `t_keys`. When the queue
+  runs out, it answers Esc, to close whatever is open; after 2,000 of
+  those it stops the run, so a dialog that never closes cannot hang the
+  tests.
+- **The screen** is kept: `tk_plat_show` copies the cells into
+  `t_screen`, which the test reads.
+- **The clock** moves on 50 ms each time it is read, and `t_wait` moves
+  it further, so a test can make two presses a double press or not.
+- **Drives are folders**: with `t_root` set to a scratch folder,
+  `D:\PROJ` is `<root>/D/PROJ`.
+- **Programs don't run**: `tk_plat_run` records the command, its flags,
+  and whether the shapes were still on.
+- **What was put back** can be reported through a pipe, a letter each:
+  S for the shapes, P for the colours, D for the screen. That is how a
+  test sees what a crashed child process did.
+
+**A script.** Characters are typed as they are, `\n` is Enter, `<Name>`
+is a key by name (`<Down>`, `<F10>`, `<Alt-X>`), `<<` is `<`. `<Snap>`
+keeps the screen as it is at that moment, so a test can look at a dialog
+before the next key closes it. `t_mouse(TK_PRESS, row, col)` queues a
+press.
+
+**Reading the screen.** `t_row(r)` is row `r` as text; `t_has`,
+`t_find` and `t_col` search it; `t_char` and `t_attr` read one cell's
+character and colour; `t_snap_has` searches the snapped screen.
+
+A test of HELLO, from `tests/HELLOT.C`:
+
+```c
+    t_reset();
+    hello_in("D/PROJ", "<Down>\n<Snap>\n<Alt-X>");
+    CHECK(t_snap_has(" Size ") && t_snap_has("MAIN.C is 9,214 bytes."), "Down, Enter: MAIN.C's size, in a message");
+```
+
+Down, Enter (the message opens), Snap, Enter (it closes), Alt+X. Then the
+check reads the snapped screen. `hello_in` changes to a folder of the
+test tree and calls HELLO's `main`, which the test build renames
+`hello_main` with `-Dmain=hello_main`, so HELLO's own file needs no test
+code.
+
+**The pretend DOS.** `tests/DOSMOCK.C` links the real `TKDOS.C` with
+stand-ins for DJGPP's library and the BIOS. Each stand-in that changes
+the machine writes a word in a log: `crit+` and `crit-` for the
+critical-error handler, `shape`, `dac` (a colour register), `mode`,
+`mouse-`, `run`. A test then checks the order, for example that `crit-`
+comes before `run` and `crit+` after it. This cannot show that a real
+BIOS does what `TKDOS.C` expects; it does show that `TKDOS.C` asks for
+the right things in the right order.
+
+**Adding a test.** Write the check first, run `make test`, and see it
+fail for the right reason; then change the code. Use `t_reset` (TK's
+tests use `fresh`, which calls it) before each run, so counts and hooks
+from the last test don't leak in. Check what the screen says, and its
+colours where colour is the point.
+
+## 9. Exercises
+
+Each one changes `examples/HELLO.C`. Run `make test` after each; HELLO's
+tests should still pass, and you can add a test for what you added.
+
+### 9.1 Add a menu item
+
+Add File > Read again, on Ctrl+R, which reads the folder again.
+
+1. Add a command: `enum { CMD_OPEN = 1, CMD_EXIT, CMD_MANUAL, CMD_ABOUT, CMD_READ };`
+2. Add the item to `file_menu`, before the line:
+   `{ "~R~ead again", "Ctrl+R", TK_CTRL | 'R', CMD_READ },`
+3. In `command`: `if (cmd == CMD_READ) read_folder();`
+
+That is all. The item is in the menu, R chooses it there, and Ctrl+R
+works anywhere, because the item says so. `read_folder` already lets the
+old list go before reading a new one. A test:
+
+```c
+    t_reset();
+    hello_in("D/PROJ", "<Alt-F><Snap><Esc><Alt-X>");
+    CHECK(t_snap_has("Read again") && t_snap_has("Ctrl+R"), "File has Read again, Ctrl+R");
+```
+
+### 9.2 Add a dialog with two lines to type
+
+A dialog TK does not have: a name and a size, with Tab to move between
+them. It is built from `tk_frame`, `TK_Field` and `tk_button`, in the
+same loop as every dialog:
+
+```c
+/* A box with two lines to type, a name and a size. Tab moves between
+ * them. Returns 0 for Enter, -1 for Esc. */
+static int ask_two(char *name, int nmax, char *size, int smax)
+{
+    TK_Field f[2] = { { name, nmax }, { size, smax } };
+    int r = 7, c = 15, h = 10, w = 50, at = 0, k, x0, x1;
+    for (;;) {
+        tk_paint();                              /* the program beneath */
+        tk_frame(r, c, h, w, "New file");
+        tk_text(r + 2, c + 3, "Name:", tk_attr[TK_A_DIALOG], -1);
+        tk_text(r + 4, c + 3, "Size:", tk_attr[TK_A_DIALOG], -1);
+        x0 = tk_field_draw(&f[0], r + 2, c + 10, w - 13);
+        x1 = tk_field_draw(&f[1], r + 4, c + 10, w - 13);
+        tk_button(r + 7, c + w / 2 - 4, "  OK  ", 1);
+        tk_show(at ? r + 4 : r + 2, at ? x1 : x0, 1);   /* the cursor in the field in use */
+        k = tk_plat_key();
+        if (k == TK_ENTER)
+            return 0;
+        if (k == TK_ESC)
+            return -1;
+        if (k == TK_TAB || k == (TK_SHIFT | TK_TAB))
+            at = !at;
+        else if (k == TK_MOUSE) {                /* a press on a field: that one */
+            if (tk_field_key(&f[0], k))
+                at = 0;
+            else if (tk_field_key(&f[1], k))
+                at = 1;
+        } else
+            tk_field_key(&f[at], k);
+    }
+}
+```
+
+`TK_Field f = { buf, max }` leaves the rest of the fields 0, which is how
+a field starts: what it holds is lit, and the first character typed
+replaces it. `tk_field_draw` returns the column of the field's cursor,
+which `tk_show` puts on the screen. `tk_field_key` returns 0 for a key it
+does not use, such as a press somewhere else, which is how the mouse
+picks a field here.
+
+To try it, add a File item that calls it, and show what was typed with
+`tk_message`. Then add an OK button that answers a press: compare
+`tk_mouse.row` and `tk_mouse.col` with where `tk_button` drew it, as
+`tk_input` does in `TKDIALOG.C`.
+
+### 9.3 Add a second window
+
+Show two windows side by side: the files on the left, and on the right,
+say, the same list again (later: a folder's subfolders). Tab moves the
+focus between them.
+
+1. A second list and a focus: `static TK_List right; static int focus;`
+   (0 the left window, 1 the right).
+2. In `draw`, two windows half as wide. `tk_window`'s and
+   `tk_list_draw`'s last argument says which has the focus: a double
+   frame, and the brighter light.
+
+   ```c
+   int w = tk_cols / 2;
+   tk_window(TK_DESK_TOP, 0, TK_DESK_ROWS, w, folder, focus == 0);
+   tk_list_draw(&list, TK_DESK_TOP + 1, 1, TK_DESK_ROWS - 2, w - 2, file_name, NULL, focus == 0);
+   tk_window(TK_DESK_TOP, w, TK_DESK_ROWS, tk_cols - w, "Again", focus == 1);
+   tk_list_draw(&right, TK_DESK_TOP + 1, w + 1, TK_DESK_ROWS - 2, tk_cols - w - 2, file_name, NULL, focus == 1);
+   ```
+
+3. In `key`: Tab changes the focus. A mouse event gives the focus to the
+   window it falls in. Then the key goes to the list with the focus:
+
+   ```c
+   static int key(int k)
+   {
+       TK_List *l;
+       int used;
+       if (k == TK_TAB) {
+           focus = !focus;
+           return 1;
+       }
+       if (k == TK_MOUSE)
+           focus = tk_mouse.col >= tk_cols / 2;
+       l = focus ? &right : &list;
+       used = tk_list_key(l, k);
+       if (used == TK_CHOSEN)
+           show_size(files[l->cur].name, files[l->cur].size);
+       return used != 0;
+   }
+   ```
+
+4. Set `right.n = list.n` after `read_folder`.
+
+Which list's file does Enter show? The one with the focus. Write a test
+that presses Tab, Down and Enter, and checks the message.
+
+## 10. Glossary
+
+**Attribute.** The colour byte of a text cell: foreground + 16 ×
+background.
+
+**BIOS.** The PC's built-in software. Programs call it through
+interrupts: 10h for the screen, 16h for the keyboard.
+
+**Callback.** A function given to another function, to be called later.
+`tk_list_draw` calls the label function once for each row; `tk_plat_dir`
+calls its `each` function once for each entry.
+
+**Cell.** One character position of the text screen: a character and its
+attribute, in 16 bits.
+
+**Code page 437.** The PC's own set of 256 characters, with box lines and
+blocks at B0h-DFh. TK draws its frames with it.
+
+**Command.** A number a program gives each menu item. TK calls the
+program's `command` function with it.
+
+**Critical error.** DOS's name for a device error, such as a drive with
+no disk. DOS calls interrupt 24h to ask what to do.
+
+**DAC.** The VGA's colour registers: the red, green and blue that each of
+the 16 text colours shows.
+
+**DJGPP.** GCC and a C library for DOS. Its programs are 32-bit and run
+in protected mode.
+
+**Double press.** A second press of the mouse button on the same cell
+within 400 ms of the first.
+
+**Focus.** The part of the screen that gets the keys. A window with the
+focus has a double frame.
+
+**Hot letter.** The letter of a label that chooses it, written between
+`~` signs: `"~O~pen"`.
+
+**Interrupt.** A numbered entry into the BIOS or DOS (INT 10h, INT 21h),
+called with registers set up.
+
+**Platform.** The part of TK that talks to the machine: `TKDOS.C` on DOS,
+`host/TKHOST.C` in the tests.
+
+**Real mode, protected mode.** Two modes of the 386. DOS and the BIOS run
+in real mode; DJGPP programs run in protected mode and visit real mode
+for each BIOS call.
+
+**Role.** A named use of a colour, such as `TK_A_MENU`. A theme says
+which attribute each role has.
+
+**Sanitizer.** A compiler option that adds checks to a program, so it
+stops at the first memory error or undefined behaviour and says where.
+
+**Signal.** A message to a running C program, such as SIGSEGV (a bad
+memory access) or SIGINT (Ctrl+C). A handler function can catch it.
+
+**Stand-in.** Code that keeps the same promises as the real thing, in
+another way, for tests: `host/TKHOST.C` stands in for `TKDOS.C`.
+
+**Text mode.** A display mode where the screen is a grid of cells, drawn
+by the video card from a font. Mode 3 is 80 × 25 in colour.
+
+**Theme.** A set of colours for the roles: Borland blue, Midnight,
+Paper, Solar, or "Follow DOSDev".

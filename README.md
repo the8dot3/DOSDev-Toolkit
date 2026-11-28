@@ -1,0 +1,200 @@
+# TK, the DOSDev Toolkit 0.1
+
+TK is a small C library for text-mode DOS programs in the style of DE
+(the DOSDev Editor) and DS (the DOSDev Shell): a menu bar, windows with
+frames and shadows, dialogs, a status row and a key row, the mouse, and
+DOSDev's colour themes. It is the screen, menu, dialog, mouse and
+platform code of DS 0.2.1, taken out of DS and made into one library.
+
+With TK, a new program with a menu bar, a window and a dialog is about
+a hundred lines. The example in this repository, `examples/HELLO.C`, is
+117 lines with its comments.
+
+TK is written to be read. `TOUR.md` explains how each part works and
+why. `TK.H` says what every call does, what it returns, and how it fails.
+
+## What is in it
+
+| File | Holds |
+| --- | --- |
+| `TK.H` | Everything a program needs, with a comment on every call |
+| `TKSCREEN.C` | Cells, colour roles, themes, drawing, character shapes |
+| `TKMAIN.C` | Taking the screen and giving it back on every way out, the main loop, the status and key rows, running another program |
+| `TKMENU.C` | The menu bar, made from the program's table |
+| `TKDIALOG.C` | A message, a question, a line to type, a short list, a manual; a list in a window |
+| `TKFILES.C` | Reading a folder, paths, files, the file picker |
+| `TKINI.C` | Reading and writing `.ini` files, keeping what it does not understand |
+| `TKDOS.C` | The only file that knows DOS: video, keys, mouse, colours, shapes, folders, running programs |
+| `host/TKHOST.C`, `host/TKTEST.H` | A stand-in for `TKDOS.C` on Linux, and the helpers tests use |
+| `examples/HELLO.C` | The example |
+| `tests/` | TK's tests, HELLO's tests, and a test of `TKDOS.C` on a pretend DOS |
+
+A program includes `TK.H` and compiles TK's `.C` files in with its own.
+There is no library file to link. You can read and step into every line.
+
+## The example, walked through
+
+HELLO lists the files in the folder it starts in. Enter shows the size
+of the file that is lit. File > Open finds a file in any folder. F1 shows
+a manual with two topics. Alt+X leaves.
+
+Here is how it is built, from the top of `examples/HELLO.C` down.
+
+**The commands.** Every menu item has a command number. HELLO names its
+four:
+
+```c
+enum { CMD_OPEN = 1, CMD_EXIT, CMD_MANUAL, CMD_ABOUT };
+```
+
+**The menu bar is data.** Each item has a label (the letter between `~`
+is its hot letter), the key shown at its right, that key, and its
+command:
+
+```c
+static const TK_Item file_menu[] = {
+    { "~O~pen...", "F3", TK_F3, CMD_OPEN },
+    TK_MENU_LINE,
+    { "E~x~it", "Alt+X", TK_ALT | 'X', CMD_EXIT },
+    TK_MENU_END
+};
+```
+
+TK draws the bar and the menus from these tables. F10, Alt+F and a press
+of the mouse on "File" open them. Pressing F3 does what File > Open does,
+because the item says its key is `TK_F3`. HELLO writes no code for any
+of this.
+
+**The key row is data too:** `{ "F1 Help", TK_F1 }` and so on. A press of
+the mouse on an item of the key row is that item's key.
+
+**The manual** is an array of lines. A line underlined with dashes starts
+a topic. `tk_manual(manual, NULL)` shows its contents, then a topic.
+
+**Drawing.** TK calls the program's `draw` function whenever it draws
+the screen. HELLO's draws a window over the desktop, the list of files in
+it, and the status row:
+
+```c
+static void draw(void)
+{
+    char count[32];
+    tk_window(TK_DESK_TOP, 0, TK_DESK_ROWS, tk_cols, folder, 1);
+    tk_list_draw(&list, TK_DESK_TOP + 1, 1, TK_DESK_ROWS - 2, tk_cols - 2, file_name, NULL, 1);
+    snprintf(count, sizeof count, "%d files", list.n);
+    tk_status(list.n ? files[list.cur].name : "No files here.", count);
+}
+```
+
+`tk_list_draw` asks `file_name(i, ctx)` for each row's label. The list
+itself is a `TK_List`: how many items (`n`), which is lit (`cur`), which
+is at the top (`top`).
+
+**Commands.** TK calls `command` with the command of the item chosen,
+from a menu or by its key. `CMD_OPEN` runs the file picker,
+`tk_pick_file`, which returns 0 and the chosen file's path. `CMD_EXIT`
+calls `tk_quit`, which ends the main loop.
+
+**Keys.** Every other key goes to `key`. HELLO gives it to its list:
+
+```c
+static int key(int k)
+{
+    int used = tk_list_key(&list, k);
+    if (used == TK_CHOSEN)
+        show_size(files[list.cur].name, files[list.cur].size);
+    return used != 0;
+}
+```
+
+`tk_list_key` moves the light for Up, Down, PgUp, PgDn, Home, End, the
+wheel and a press of the mouse. It answers `TK_CHOSEN` for Enter, or for
+a double press on a row. `show_size` puts the size in a message box with
+`tk_message`, which waits for Enter or Esc and then returns.
+
+**`main`.** It reads the folder, takes the screen with `tk_init`, runs
+TK's main loop with `tk_run`, and gives the screen back with `tk_done`:
+
+```c
+    static const TK_App app = { menus, key_row, draw, command, key };
+    tk_cwd(folder);
+    read_folder();
+    if (tk_init(&app)) {
+        fputs("HELLO needs a text screen of at least 80 columns and 25 rows.\n", stderr);
+        return 1;
+    }
+    tk_run();
+    tk_done();
+```
+
+`TK_App` is what the program gives TK: its menus, its key row, and its
+three functions.
+
+If HELLO crashes, TK still puts the screen, the colours and the character
+shapes back before DOS says what happened. Ctrl+C does not stop it: TK
+makes Ctrl+C a key like any other.
+
+## Building and testing
+
+On Linux, with DJGPP's cross compiler (`i586-pc-msdosdjgpp-gcc`) on the
+`PATH`:
+
+```
+make            # build/HELLO.EXE
+make test       # all the tests, on Linux
+make clean      # removes build/
+```
+
+In DOS, with DJGPP (in the DOSDev Workbench), from this folder:
+
+```
+BUILD
+```
+
+`BUILD.BAT` makes `BUILD\HELLO.EXE` with the same compiler options as
+the Makefile: `-Wall -O2 -g`, and `-x c`, because GCC would take a file
+ending in `.C` for C++.
+
+`make test` runs `tests/run.sh`. It needs `gcc` and builds everything
+with the address and undefined-behaviour sanitizers:
+
+1. `TKDOS.C` is type-checked against stand-ins for DJGPP's headers
+   (`tests/stubs/`).
+2. `TKDOS.C` is run against a pretend DOS (`tests/DOSMOCK.C`), which
+   writes down every change to the machine, so the test can check the
+   order: what TK changed is put back before a program runs, when TK
+   ends, and on a crash.
+3. TK's own tests (`tests/TKTESTS.C`) drive each part with scripted keys
+   and mouse on a stand-in screen, and check real cells and colours.
+4. HELLO's tests (`tests/HELLOT.C`) run HELLO from start to end the same
+   way.
+
+Each prints a line for each failure and its totals. What the tests cannot
+check is how a real BIOS, VGA and mouse driver behave: that needs DOS.
+
+## Starting a new program
+
+1. Make a folder for it, and copy `TK.H` and the seven `TK*.C` files
+   into it (or point the compiler at this folder with `-I`).
+2. Copy `examples/HELLO.C` as your program's main file, and change its
+   tables: the menus, the key row, the manual.
+3. Change `draw`, `command` and `key` to do your program's work.
+4. Build it with all of TK's files:
+
+   ```
+   gcc -Wall -O2 -g -o PROG.EXE -x c PROG.C TK*.C
+   ```
+
+5. Test it on Linux as HELLO is tested: compile it with
+   `host/TKHOST.C` in place of `TKDOS.C`, and with `-Dmain=prog_main`, and
+   write a test program that queues keys with `t_keys`, calls
+   `prog_main`, and checks the screen with `t_find`, `t_has` and
+   `t_attr`. `tests/HELLOT.C` and `tests/run.sh` show each step.
+
+`TOUR.md` has three exercises that change HELLO: a new menu item, a
+dialog with two lines to type, and a second window.
+
+## Licence
+
+TK is free software under the GNU General Public License, version 2 or
+(at your option) any later version. See `LICENSE`.
