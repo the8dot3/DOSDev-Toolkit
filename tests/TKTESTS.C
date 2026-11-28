@@ -89,8 +89,7 @@ static int run_app(const char *script)
         return -1;
     tk_run();
     tk_done();
-    t_nkeys = t_kpos = t_extra = 0;
-    return 0;
+    return 0;                          /* t_extra: keys asked for after the script ended */
 }
 
 /* The command a script leads to: the first one the program was given. */
@@ -527,7 +526,13 @@ static int child_ending(int how, char *got, int size, int *status)
         _exit(8);
     }
     close(fd[1]);
-    n = (int)read(fd[0], got, size - 1);
+    n = 0;                             /* to the end: the child may write in pieces */
+    for (;;) {
+        int k = (int)read(fd[0], got + n, size - 1 - n);
+        if (k <= 0)
+            break;
+        n += k;
+    }
     close(fd[0]);
     got[n > 0 ? n : 0] = 0;
     waitpid(pid, status, 0);

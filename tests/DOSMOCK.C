@@ -357,7 +357,13 @@ static void test_through_tk(void)
         _exit(8);
     }
     close(fd[1]);
-    n = (int)read(fd[0], got, sizeof got - 1);
+    n = 0;                             /* to the end: the child writes in many pieces */
+    for (;;) {
+        int k = (int)read(fd[0], got + n, sizeof got - 1 - n);
+        if (k <= 0)
+            break;
+        n += k;
+    }
     close(fd[0]);
     got[n > 0 ? n : 0] = 0;
     waitpid(pid, &st, 0);
