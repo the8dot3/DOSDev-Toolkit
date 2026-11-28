@@ -1,0 +1,297 @@
+/* TK - taking the screen and giving it back on every way out, the main
+ * loop, the status row and the key row, running another program, and
+ * small helpers the other files share.
+ *
+ * This file began as DS's MAIN.C, and the status and key rows as DS's
+ * UI.C; see SHARED.md. */
+#include <ctype.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "TK.H"
+
+const TK_App *tk_app;
+static int taken;                      /* TK has the screen */
+static int running;                    /* tk_run goes on while this is set */
+
+/* ---- putting the screen back --------------------------------------------------------- */
+/* What TK changed on the display, put back: the character shapes, the
+ * colours TK found, then DOS's screen (TKDOS.C: the lines, the mouse, the
+ * cursor, the critical-error handler). On tk_done, when memory runs out,
+ * and on a crash. */
+static void restore_screen(void)
+{
+    tk_screen_done();
+    tk_plat_done();
+}
+
+/* A crash (a bad pointer, a division by zero, abort, an instruction the
+ * processor doesn't have): the screen is put back, then the signal does
+ * what it would have done, so DOS (DJGPP) still says what happened, on a
+ * normal screen. busy stops a loop if putting it back crashes too.
+ * Ctrl+C and Ctrl+Break are not crashes: SIGINT is ignored while TK has
+ * the screen, so Ctrl+C reaches the program as a key. */
+static const int crash_signals[] = { SIGSEGV, SIGFPE, SIGABRT, SIGILL };
+#define NCRASH ((int)(sizeof crash_signals / sizeof crash_signals[0]))
+static void (*was[NCRASH])(int);
+static void (*was_int)(int);
+
+static void crashed(int sig)
+{
+    static volatile sig_atomic_t busy;
+    signal(sig, SIG_DFL);
+    if (!busy && taken) {
+        busy = 1;
+        restore_screen();
+    }
+    raise(sig);
+}
+
+int tk_init(const TK_App *app)
+{
+    int i;
+    if (taken)
+        return 0;
+    if (tk_plat_init())
+        return -1;
+    tk_app = app;
+    taken = 1;
+    was_int = signal(SIGINT, SIG_IGN);
+    for (i = 0; i < NCRASH; i++)
+        was[i] = signal(crash_signals[i], crashed);
+    /* So the platform knows the lines, and puts them back after a program
+     * that leaves others. */
+    if (tk_plat_rows() == 25 || tk_plat_rows() == 50)
+        tk_plat_lines(tk_plat_rows());
+    tk_screen_again();
+    tk_theme_set(0);
+    return 0;
+}
+
+void tk_done(void)
+{
+    int i;
+    if (!taken)
+        return;
+    restore_screen();
+    taken = 0;
+    for (i = 0; i < NCRASH; i++)       /* DOS's screen is back: a crash now is an ordinary one */
+        signal(crash_signals[i], was[i] == SIG_ERR ? SIG_DFL : was[i]);
+    signal(SIGINT, was_int == SIG_ERR ? SIG_DFL : was_int);
+    tk_cells_free();
+}
+
+/* ---- memory and small helpers ---------------------------------------------------------- */
+
+/* Out of memory: put the screen back, say so, and end. */
+static void out_of_memory(void)
+{
+    static int busy;
+    if (!busy && taken) {
+        busy = 1;
+        restore_screen();
+    }
+    fputs("Out of memory.\n", stderr);
+    exit(3);
+}
+
+void *tk_alloc(void *p, size_t n)
+{
+    void *q = realloc(p, n ? n : 1);
+    if (!q)
+        out_of_memory();
+    return q;
+}
+
+char *tk_strdup(const char *s)
+{
+    size_t n = strlen(s) + 1;
+    return memcpy(tk_alloc(NULL, n), s, n);
+}
+
+int tk_eq_nocase(const char *a, const char *b)
+{
+    for (; *a && *b; a++, b++)
+        if (toupper((unsigned char)*a) != toupper((unsigned char)*b))
+            return 0;
+    return *a == *b;
+}
+
+void tk_commas(long v, char *out)
+{
+    char d[24];
+    int n = snprintf(d, sizeof d, "%ld", v), i, j = 0;
+    for (i = 0; i < n; i++) {
+        out[j++] = d[i];
+        if (d[i] != '-' && (n - 1 - i) % 3 == 0 && i < n - 1)
+            out[j++] = ',';
+    }
+    out[j] = 0;
+}
+
+/* ---- the mouse -------------------------------------------------------------------------- */
+
+TK_Mouse tk_mouse;                     /* the platform fills it in before it returns TK_MOUSE */
+int tk_mouse_presses;
+static int press_row = -1, press_col = -1;
+static long press_ms;
+
+int tk_mouse_press(int row, int col)
+{
+    long now = tk_plat_ms();
+    tk_mouse_presses++;
+    if (row == press_row && col == press_col && now - press_ms < TK_DOUBLE_MS) {
+        press_row = press_col = -1;    /* a third press is a single one */
+        return TK_DOUBLE;
+    }
+    press_row = row;
+    press_col = col;
+    press_ms = now;
+    return TK_PRESS;
+}
+
+/* ---- the status row and the key row ------------------------------------------------------ */
+
+void tk_status(const char *left, const char *right)
+{
+    int r = TK_ROW_STATUS, rw = (int)strlen(right), rc = tk_cols - 1 - rw, lw;
+    tk_fill(r, 0, 1, tk_cols, ' ', tk_attr[TK_A_STATUS]);
+    if (rc < 1) {
+        rc = 1;
+        rw = tk_cols - 2;
+    }
+    tk_text(r, rc, right, tk_attr[TK_A_STATUS], rw);
+    lw = rw ? rc - 2 : tk_cols - 2;    /* a space between the two */
+    if (lw > 0)
+        tk_text(r, 1, left, tk_attr[TK_A_STATUS], lw);
+}
+
+/* Where each item of the key row was drawn, and its key, for the mouse. */
+#define MAXKEYS 24
+static int key_from[MAXKEYS], key_to[MAXKEYS], key_of[MAXKEYS], nkeys_drawn;
+
+/* " F1 Help ": the key in the key colour, the rest in the row's. Items
+ * that don't fit are left out, whole. */
+static void key_row(void)
+{
+    const TK_KeyItem *it = tk_app ? tk_app->keys : NULL;
+    int r = TK_ROW_KEYS, c = 0;
+    tk_fill(r, 0, 1, tk_cols, ' ', tk_attr[TK_A_STATUS]);
+    nkeys_drawn = 0;
+    for (; it && it->text; it++) {
+        int n = (int)strlen(it->text), k = 0, w = n + 2;
+        if (it->shown && !it->shown())
+            continue;
+        if (c + w > tk_cols || nkeys_drawn == MAXKEYS)
+            break;
+        while (k < n && it->text[k] != ' ')
+            k++;
+        tk_text(r, c + 1, it->text, tk_attr[TK_A_STATUSKEY], k);
+        tk_text(r, c + 1 + k, it->text + k, tk_attr[TK_A_STATUS], n - k);
+        key_from[nkeys_drawn] = c;
+        key_to[nkeys_drawn] = c + w;
+        key_of[nkeys_drawn++] = it->key;
+        c += w;
+    }
+}
+
+/* ---- the main loop ------------------------------------------------------------------------ */
+
+void tk_paint(void)
+{
+    tk_menu_bar();
+    tk_fill(TK_DESK_TOP, 0, TK_DESK_ROWS, tk_cols, ' ', tk_attr[TK_A_TEXT]);
+    tk_fill(TK_ROW_STATUS, 0, 1, tk_cols, ' ', tk_attr[TK_A_STATUS]);
+    if (tk_app && tk_app->draw)
+        tk_app->draw();
+    key_row();
+}
+
+/* A press on the key row is that item's key: a single press only, as in
+ * the menus and dialogs. The first press of a double one may have closed
+ * a menu; the second is not meant as a key. */
+int tk_key(void)
+{
+    int k = tk_plat_key(), i;
+    if (k == TK_MOUSE && tk_mouse.event == TK_PRESS && tk_mouse.row == TK_ROW_KEYS)
+        for (i = 0; i < nkeys_drawn; i++)
+            if (tk_mouse.col >= key_from[i] && tk_mouse.col < key_to[i])
+                return key_of[i];
+    return k;
+}
+
+int tk_pending(void)
+{
+    return tk_plat_pending();
+}
+
+/* The menus first (F10, Alt+F ...), then the program, then the keys of
+ * the menus' items, which do what their items do. */
+int tk_handle(int k)
+{
+    const TK_Menu *m;
+    const TK_Item *it;
+    int cmd = tk_menu_key(k);
+    if (cmd >= 0) {
+        if (cmd > 0 && tk_app && tk_app->command)
+            tk_app->command(cmd);
+        return 1;
+    }
+    if (tk_app && tk_app->key && tk_app->key(k))
+        return 1;
+    for (m = tk_app ? tk_app->menus : NULL; m && m->title; m++)
+        for (it = m->items; it->cmd != -1; it++)
+            if (it->label && it->key && it->key == k && (!it->shown || it->shown(it->cmd))) {
+                if (tk_app->command)
+                    tk_app->command(it->cmd);
+                return 1;
+            }
+    return 0;
+}
+
+/* Draw, then a key, until tk_quit. The screen is drawn only when no key is
+ * waiting, so keys that come faster than the screen can be drawn are all
+ * taken first, and a key held down never runs on after it is let go. */
+int tk_run(void)
+{
+    running = 1;
+    tk_paint();
+    tk_show(0, 0, 0);
+    while (running) {
+        tk_handle(tk_key());
+        if (running && !tk_pending()) {
+            tk_paint();
+            tk_show(0, 0, 0);
+        }
+    }
+    return 0;
+}
+
+void tk_quit(void)
+{
+    running = 0;
+}
+
+/* ---- the screen's lines, and other programs ------------------------------------------------- */
+
+int tk_lines(int lines)
+{
+    tk_plat_lines(lines);
+    tk_screen_again();
+    return tk_rows;
+}
+
+/* The display's own shapes for the program; TKDOS.C gives it the rest of
+ * DOS's screen, and takes TK's back after. The program may have left
+ * another size, and the display's shapes: tk_screen_again. */
+int tk_exec(const char *cmd, int flags)
+{
+    int st;
+    if (strlen(cmd) > TK_CMD_MAX)
+        return -1;
+    tk_plat_shapes_done();
+    st = tk_plat_run(cmd, flags);
+    tk_screen_again();
+    return st;
+}

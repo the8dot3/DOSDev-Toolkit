@@ -1,0 +1,728 @@
+/* TK's own tests: each part of the library, driven by scripted keys and
+ * mouse on the stand-in screen (host/TKHOST.C), checking real cells and
+ * colours. One function a section, called in order from main at the end.
+ *   tktests WORKDIR       (tests/run.sh gives it a scratch folder) */
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include "TKTEST.H"
+
+/* ---- a small program for the tests ------------------------------------------- */
+/* A menu bar of three menus, a key row, and handlers that note what they
+ * were given. View's Wrap item is ticked when wrap_on is set; its Secret
+ * item is shown only when secret_on is set. */
+enum { C_OPEN = 1, C_SAVE, C_EXIT, C_WRAP, C_SECRET, C_MANUAL, C_ABOUT };
+static int wrap_on, secret_on, f5_on, grab_f3, draws;
+static int cmds[64], ncmds, seen[256], nseen;
+
+static int is_wrap(int cmd) { (void)cmd; return wrap_on; }
+static int is_secret(int cmd) { (void)cmd; return secret_on; }
+static int is_f5(void) { return f5_on; }
+
+static const TK_Item m_file[] = {
+    { "~O~pen...", "F3", TK_F3, C_OPEN, NULL, NULL }, { "~S~ave", "F2", TK_F2, C_SAVE, NULL, NULL }, TK_MENU_LINE,
+    { "E~x~it", "Alt+X", TK_ALT | 'X', C_EXIT, NULL, NULL }, TK_MENU_END
+};
+static const TK_Item m_view[] = {
+    { "~W~rap lines", "", 0, C_WRAP, is_wrap, NULL }, { "S~e~cret", "F7", TK_F7, C_SECRET, NULL, is_secret }, TK_MENU_END
+};
+static const TK_Item m_help[] = {
+    { "~M~anual", "F1", TK_F1, C_MANUAL, NULL, NULL }, { "~A~bout", "", 0, C_ABOUT, NULL, NULL }, TK_MENU_END
+};
+static const TK_Menu menus[] = { { "~F~ile", m_file }, { "~V~iew", m_view }, { "~H~elp", m_help }, { NULL, NULL } };
+static const TK_KeyItem keyrow[] = {
+    { "F1 Help", TK_F1, NULL }, { "F3 Open", TK_F3, NULL }, { "F5 Five", TK_F5, is_f5 },
+    { "Alt+X Exit", TK_ALT | 'X', NULL }, { NULL, 0, NULL }
+};
+
+static void app_draw(void)
+{
+    draws++;
+    tk_text(5, 10, "the program", tk_attr[TK_A_TEXT], -1);
+    tk_status("left side", "right side");
+}
+
+static void app_command(int cmd)
+{
+    if (ncmds < 64)
+        cmds[ncmds++] = cmd;
+    if (cmd == C_EXIT)
+        tk_quit();
+    if (cmd == C_WRAP)
+        wrap_on = !wrap_on;
+}
+
+static int app_key(int k)
+{
+    if (nseen < 256)
+        seen[nseen++] = k;
+    if (k == TK_F3 && grab_f3)
+        return 1;
+    if (k == 'q') {
+        tk_quit();
+        return 1;
+    }
+    return 0;
+}
+
+static const TK_App app = { menus, keyrow, app_draw, app_command, app_key };
+
+/* Everything as at the start, and the program run on the script (which
+ * should end with Alt+X, or q). Returns tk_init's answer. */
+static void fresh(void)
+{
+    t_reset();
+    wrap_on = secret_on = f5_on = grab_f3 = draws = ncmds = nseen = 0;
+    t_rows = 25;
+    t_cols = 80;
+}
+
+static int run_app(const char *script)
+{
+    t_keys(script);
+    if (tk_init(&app))
+        return -1;
+    tk_run();
+    tk_done();
+    t_nkeys = t_kpos = t_extra = 0;
+    return 0;
+}
+
+/* The command a script leads to: the first one the program was given. */
+static int command_of(const char *script)
+{
+    char s[200];
+    fresh();
+    snprintf(s, sizeof s, "%s<Esc><Alt-X>", script);
+    run_app(s);
+    return ncmds > 0 ? cmds[0] : -1;
+}
+
+/* For the dialogs tested on their own: the screen and theme, with the
+ * test program beneath. */
+static void open_screen(void)
+{
+    fresh();
+    tk_init(&app);
+}
+
+static void close_screen(void)
+{
+    tk_done();
+    t_nkeys = t_kpos = t_extra = 0;
+}
+
+/* ---- the screen ---------------------------------------------------------------- */
+
+static void test_drawing(void)
+{
+    int n;
+    puts("Drawing into the cells");
+    open_screen();
+    tk_fill(0, 0, tk_rows, tk_cols, ' ', 0x07);
+    n = tk_text(3, 5, "Hello", 0x1E, -1);
+    tk_show(0, 0, 0);
+    CHECK(n == 5 && t_col(3, "Hello") == 5 && t_attr(3, 5) == 0x1E && t_attr(3, 9) == 0x1E,
+          "tk_text writes the string, in its colour, and returns how many it drew");
+    CHECK(tk_text(4, 0, "abcdef", 0x07, 3) == 3 && t_char(4, 3) == ' ', "...at most w characters");
+    tk_show(0, 0, 0);
+    CHECK(tk_text(5, 77, "clipped", 0x07, -1) == 7, "(a string past the edge)");
+    tk_show(0, 0, 0);
+    CHECK(t_col(5, "cli") == 77 && t_char(6, 0) == ' ', "...is cut at the right edge, not carried to the next row");
+    tk_put(-1, 3, 'X', 0x07);
+    tk_put(0, 80, 'X', 0x07);
+    tk_put(25, 0, 'X', 0x07);
+    tk_fill(-3, -3, 5, 5, '#', 0x4F);
+    tk_show(0, 0, 0);
+    CHECK(t_char(0, 0) == '#' && t_char(1, 1) == '#' && t_char(2, 0) == ' ' && t_attr(0, 0) == 0x4F,
+          "drawing off the screen is clipped, and harmless");
+    n = tk_hot(7, 2, "~O~pen", 0x70, 0x74);
+    tk_show(0, 0, 0);
+    CHECK(n == 4 && t_col(7, "Open") == 2 && t_attr(7, 2) == 0x74 && t_attr(7, 3) == 0x70,
+          "tk_hot draws the label without ~, its hot letter in the second colour");
+    CHECK(tk_hotlen("~O~pen") == 4 && tk_hotkey("E~x~it") == 'X' && tk_hotkey("plain") == 0,
+          "tk_hotlen counts without the ~; tk_hotkey gives the hot letter as a capital");
+    tk_box(10, 10, 4, 8, 0x1F, 0);
+    tk_box(10, 30, 4, 8, 0x1F, 1);
+    tk_show(0, 0, 0);
+    CHECK(t_char(10, 10) == TK_CH_TL && t_char(13, 17) == TK_CH_BR && t_char(10, 11) == TK_CH_H
+          && t_char(11, 10) == TK_CH_V && t_char(11, 11) == ' ', "tk_box: a frame of single lines, filled");
+    CHECK(t_char(10, 30) == TK_CH_TLL && t_char(13, 37) == TK_CH_BRR && t_char(10, 31) == TK_CH_HH,
+          "...or of double lines");
+    tk_fill(15, 0, 6, 30, 'z', 0x1E);
+    tk_shadow(15, 0, 3, 10);
+    tk_show(0, 0, 0);
+    CHECK(t_attr(16, 10) == 0x08 && t_attr(16, 11) == 0x08 && t_attr(18, 2) == 0x08 && t_char(18, 2) == 'z'
+          && t_attr(15, 10) == 0x1E && t_attr(18, 1) == 0x1E && t_attr(16, 12) == 0x1E,
+          "tk_shadow dims the two columns right of a box and the row below it, keeping the characters");
+    tk_window(1, 40, 6, 20, "Files", 1);
+    tk_window(8, 40, 6, 20, "Other", 0);
+    tk_show(0, 0, 0);
+    CHECK(t_char(1, 40) == TK_CH_TLL && t_attr(1, 40) == tk_attr[TK_A_FRAME] && t_char(8, 40) == TK_CH_TL,
+          "tk_window: a double frame when it has the focus, a single one when not");
+    n = t_col(1, " Files ");
+    CHECK(n > 40 && n < 60 && t_attr(1, n + 1) == tk_attr[TK_A_TITLE] && t_attr(2, 41) == tk_attr[TK_A_TEXT],
+          "...its title in the top edge, the inside in the text colour");
+    close_screen();
+}
+
+#define PAL_MIDNIGHT "1013182e34408fb5737f9fc09a35408e6f8fa0704a98a3b64c566a5e81aca3be8c88c0d0d08770b48eadf3d58feceff4"
+#define PAL_BORLAND  "0000000000aa00aa0000aaaaaa0000aa00aaaa5500aaaaaa5555555555ff55ff5555ffffff5555ff55ffffff55ffffff"
+#define PAL_PAPER    "1a1a1af4f1e87fb069a9c3dcc0392b7a3e9dc98a2bb3b0a65f5c55b8c2cc2e7d321f6f8bb03a2e6a3d9a2020201f3b70"
+
+static int hexval(int c)
+{
+    return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+}
+
+static int pal_is(const char *hex)
+{
+    int i;
+    for (i = 0; i < 48; i++)
+        if (t_pal[i] != hexval(hex[2 * i]) * 16 + hexval(hex[2 * i + 1]))
+            return 0;
+    return 1;
+}
+
+static void test_themes(void)
+{
+    char bad[97];
+    puts("Colour roles and themes");
+    unsetenv("DOSDEV_PALETTE");
+    unsetenv("DOSDEV_THEME");
+    fresh();
+    run_app("<Alt-X>");
+    CHECK(t_pal_calls == 0 && tk_theme == 0, "outside DOSDev: theme 0, and the colours are never changed");
+    CHECK(tk_attr[TK_A_TEXT] == 0x1E && tk_attr[TK_A_MENU] == 0x70 && tk_attr[TK_A_MENUHOT] == 0x74
+          && tk_attr[TK_A_DIALOGHOT] == 0x7E && tk_attr[TK_A_LISTSEL] == 0x2F,
+          "...Borland blue: DE's and DS's colours for each role");
+    CHECK(!tk_in_dosdev(), "tk_in_dosdev: not inside DOSDev");
+    fresh();
+    setenv("DOSDEV_PALETTE", PAL_MIDNIGHT, 1);
+    run_app("<Alt-X>");
+    CHECK(tk_in_dosdev() && t_pal_calls == 2 && t_pal_restores == 1 && !t_pal_set && pal_is(PAL_MIDNIGHT),
+          "DOSDev's palette: set once at the start, put back once at the end");
+    CHECK(tk_attr[TK_A_DIALOGHOT] == 0x74 && tk_attr[TK_A_MARKWARN] == 0x60, "...a dark palette takes the dark row's roles");
+    fresh();
+    setenv("DOSDEV_PALETTE", PAL_PAPER, 1);
+    run_app("<Alt-X>");
+    CHECK(tk_attr[TK_A_COMMENT] == 0x18 && tk_attr[TK_A_ERROR] == 0x41, "...a light one (Paper) the light row's");
+    fresh();
+    setenv("DOSDEV_PALETTE", PAL_BORLAND, 1);
+    run_app("<Alt-X>");
+    CHECK(t_pal_calls == 0, "DOSDev in Borland blue: the PC's own colours are left alone");
+    fresh();
+    setenv("DOSDEV_PALETTE", "12345", 1);
+    run_app("<Alt-X>");
+    CHECK(t_pal_calls == 0, "a DOSDEV_PALETTE too short is not used");
+    fresh();
+    setenv("DOSDEV_PALETTE", PAL_MIDNIGHT "0", 1);
+    run_app("<Alt-X>");
+    CHECK(t_pal_calls == 0, "...nor one too long");
+    fresh();
+    strcpy(bad, PAL_MIDNIGHT);
+    bad[40] = 'g';
+    setenv("DOSDEV_PALETTE", bad, 1);
+    run_app("<Alt-X>");
+    CHECK(t_pal_calls == 0 && tk_attr[TK_A_TEXT] == 0x1E, "...nor one with a character that isn't a hex digit: Borland blue");
+    unsetenv("DOSDEV_PALETTE");
+
+    open_screen();
+    tk_theme_set(2);
+    CHECK(tk_theme == 2 && t_pal_set && pal_is(PAL_MIDNIGHT) && !strcmp(tk_theme_name[2], "Midnight")
+          && !strcmp(tk_theme_id[2], "midnight"), "tk_theme_set(2): Midnight's colours");
+    tk_theme_set(1);
+    CHECK(tk_theme == 1 && !t_pal_set && t_pal_restores == 1, "...Borland blue puts back the colours TK found");
+    tk_theme_set(99);
+    CHECK(tk_theme == 0, "...a number out of range is theme 0");
+    close_screen();
+    setenv("DOSDEV_THEME", "midnight", 1);
+    CHECK(tk_in_dosdev(), "DOSDEV_THEME alone also says DOSDev");
+    unsetenv("DOSDEV_THEME");
+}
+
+/* Two characters: C6h and B5h, a picture each, of 16 and 8 rows. */
+static const unsigned char codes2[2] = { 0xC6, 0xB5 };
+static unsigned char dots16[32], dots8[16];
+
+static void test_shapes(void)
+{
+    char name[20];
+    int i;
+    puts("Character shapes, and names that hold their codes");
+    for (i = 0; i < 32; i++)
+        dots16[i] = (unsigned char)i;
+    for (i = 0; i < 16; i++)
+        dots8[i] = (unsigned char)(100 + i);
+    open_screen();
+    CHECK(tk_shapes(codes2, 2, dots16, dots8) == -1 && !tk_shapes_on() && tk_safe(0xC6) == 0xC6,
+          "a display that can't take shapes: -1, and every character drawn as it is");
+    close_screen();
+
+    open_screen();
+    t_shapes_ok = 1;
+    CHECK(tk_shapes(codes2, 2, dots16, dots8) == 0 && tk_shapes_on() && t_shape_n == 2 && t_shape_height == 16
+          && t_shape_dots[17] == 17, "a VGA: the 16-row shapes, at 25 lines");
+    CHECK(tk_safe(0xC6) == '.' && tk_safe(0xB5) == '.' && tk_safe('A') == 'A', "...tk_safe draws the two codes as '.'");
+    strcpy(name, "\xC6" "F.TXT");
+    tk_fill(0, 0, tk_rows, tk_cols, ' ', 0x07);
+    tk_text(3, 0, name, 0x07, -1);
+    tk_hot(4, 0, "~\xB5~X", 0x07, 0x0F);
+    tk_put(5, 0, 0xC6, 0x07);
+    tk_show(0, 0, 0);
+    CHECK(t_char(3, 0) == '.' && t_char(4, 0) == '.' && t_char(5, 0) == 0xC6,
+          "...tk_text and tk_hot draw them as '.'; tk_put, for the pictures, as they are");
+    tk_lines(50);
+    CHECK(tk_rows == 50 && t_shapes_live && t_shape_height == 8 && t_shape_dots[1] == 101 && t_shape_calls == 2,
+          "50 lines: the shapes are given again, 8 rows high");
+    tk_lines(25);
+    CHECK(tk_rows == 25 && t_shape_height == 16 && t_shape_calls == 3, "...and back at 25, 16 rows high");
+    tk_shapes_off();
+    CHECK(!tk_shapes_on() && !t_shapes_live && tk_safe(0xC6) == 0xC6, "tk_shapes_off: the display's own shapes back");
+    close_screen();
+
+    open_screen();
+    t_shapes_ok = 1;
+    CHECK(tk_shapes(codes2, 0, dots16, dots8) == -1 && tk_shapes(codes2, 33, dots16, dots8) == -1 && !tk_shapes_on(),
+          "no characters, or more than 32: -1");
+    close_screen();
+}
+
+/* ---- starting, the main loop, the rows ---------------------------------------------- */
+
+static void test_start(void)
+{
+    void (*h)(int), (*h0)(int);
+    int r, c, ok;
+    puts("Starting, the main loop, leaving");
+    fresh();
+    CHECK(run_app("<Alt-X>") == 0 && t_inits == 1 && t_dones == 1, "the screen is taken once and given back once");
+    CHECK(tk_rows == 25 && tk_cols == 80 && t_shows >= 1 && draws >= 1, "...80 x 25, drawn before the first key");
+    CHECK(t_has(0, " File  View  Help ") && t_attr(0, 1) == tk_attr[TK_A_MENUHOT] && t_attr(0, 2) == tk_attr[TK_A_MENU],
+          "row 0 is the menu bar, each title's letter in the hot colour");
+    CHECK(t_col(5, "the program") == 10, "the program's own drawing is there");
+    CHECK(t_col(23, "left side") == 1 && t_col(23, "right side") == 79 - 10 && t_attr(23, 0) == tk_attr[TK_A_STATUS],
+          "the status row, above the last");
+    c = t_col(24, "F1 Help");
+    CHECK(c == 1 && t_attr(24, c) == tk_attr[TK_A_STATUSKEY] && t_attr(24, c + 2) == tk_attr[TK_A_STATUS]
+          && t_has(24, "Alt+X Exit"), "the key row: each key in the key colour, what it does in the row's");
+    ok = 1;
+    for (r = 1; r < 23; r++)
+        for (c = 0; c < 80; c++)
+            if (t_attr(r, c) != tk_attr[TK_A_TEXT])
+                ok = 0;
+    CHECK(ok, "between them, the desktop, in the text colour");
+    CHECK(ncmds == 1 && cmds[0] == C_EXIT, "Alt+X, the key beside File > Exit, gives its command");
+
+    fresh();
+    tk_done();
+    CHECK(t_dones == 0, "tk_done before tk_init does nothing");
+    fresh();
+    run_app("abc<Down><F12><Alt-X>");
+    CHECK(t_extra == 0 && nseen == 6 && seen[0] == 'a' && seen[3] == TK_DOWN && seen[4] == TK_F12,
+          "the program gets the keys that are not the menus'");
+    fresh();
+    t_init_fail = 1;
+    h0 = signal(SIGSEGV, SIG_DFL);
+    signal(SIGSEGV, h0);
+    CHECK(run_app("") == -1 && t_shows == 0 && t_pal_calls == 0 && t_dones == 0,
+          "a screen too small: tk_init answers -1, with nothing drawn or changed");
+    h = signal(SIGSEGV, h0);
+    CHECK(h == h0, "...and no crash handler set");
+    fresh();
+    tk_init(&app);
+    h = signal(SIGINT, SIG_DFL);
+    signal(SIGINT, h);
+    CHECK(h == SIG_IGN, "while TK has the screen, SIGINT is ignored: Ctrl+C is a key, not a way to stop");
+    raise(SIGINT);
+    CHECK(1, "...raising it does nothing");
+    tk_done();
+    tk_done();
+    h = signal(SIGINT, SIG_DFL);
+    CHECK(h == SIG_DFL && t_dones == 1, "tk_done puts SIGINT back as it was, and is safe to call twice");
+    h = signal(SIGSEGV, h0);
+    CHECK(h == h0, "...and the crash handlers");
+
+    fresh();
+    t_batch = 1;
+    run_app("abcdefgh<Alt-X>");
+    CHECK(t_shows == 1, "keys typed ahead are all taken before the screen is drawn again");
+}
+
+static void test_rows(void)
+{
+    int c;
+    char wide[100];
+    puts("The status row and the key row");
+    open_screen();
+    tk_paint();
+    tk_status("MAIN.C", "3 folders, 12 files");
+    tk_show(0, 0, 0);
+    c = t_col(23, "3 folders, 12 files");
+    CHECK(t_col(23, "MAIN.C") == 1 && c + (int)strlen("3 folders, 12 files") == 79,
+          "the status row: left text from column 1, right text ending one column from the edge");
+    tk_status("a left text far too long to fit beside the right text on one row of eighty columns", "right side");
+    tk_show(0, 0, 0);
+    CHECK(t_has(23, "right side") && t_char(23, 79) == ' ', "...a long left text never covers the right one");
+    memset(wide, 'R', 90);
+    wide[90] = 0;
+    tk_status("LEFT", wide);
+    tk_show(0, 0, 0);
+    CHECK(!t_has(23, "LEFT") && t_char(23, 1) == 'R' && t_char(23, 78) == 'R' && t_char(23, 79) == ' ',
+          "...a right text longer than the row is cut, and the left one gives way");
+    tk_paint();
+    tk_show(0, 0, 0);
+    CHECK(!t_has(24, "F5 Five"), "a key row item whose shown hook says 0 is left out");
+    f5_on = 1;
+    tk_paint();
+    tk_show(0, 0, 0);
+    CHECK(t_col(24, "F5 Five") > t_col(24, "F3 Open") && t_col(24, "Alt+X Exit") > t_col(24, "F5 Five"),
+          "...and shown, in its place, when it says 1");
+    close_screen();
+    {
+        static const TK_KeyItem many[] = {
+            { "F1 Help", TK_F1, NULL }, { "F2 Two", TK_F2, NULL }, { "F3 Three", TK_F3, NULL }, { "F4 Four", TK_F4, NULL },
+            { "F5 Five", TK_F5, NULL }, { "F6 Six", TK_F6, NULL }, { "F7 Seven", TK_F7, NULL }, { "F8 Eight", TK_F8, NULL },
+            { "F9 Nine", TK_F9, NULL }, { "F10 Menu", TK_F10, NULL }, { "Alt+X Exit", TK_ALT | 'X', NULL }, { NULL, 0, NULL }
+        };
+        static const TK_App crowded = { menus, many, NULL, app_command, NULL };
+        fresh();
+        t_keys("<Alt-X>");
+        tk_init(&crowded);
+        tk_run();
+        tk_done();
+        CHECK(t_has(24, "F8 Eight") && !t_has(24, "F9") && !t_has(24, "Alt+X") && t_char(24, 79) == ' ',
+              "key row items that don't fit are left out whole, not cut");
+    }
+}
+
+static void test_key_and_mouse(void)
+{
+    int a, b, c, d, e, col;
+    puts("Keys, the mouse, and the key row");
+    fresh();
+    a = tk_mouse_press(5, 5);
+    b = tk_mouse_press(5, 5);
+    c = tk_mouse_press(5, 5);
+    t_ms += 500;
+    d = tk_mouse_press(5, 5);
+    e = tk_mouse_press(5, 6);
+    CHECK(a == TK_PRESS && b == TK_DOUBLE, "a second press on the same cell soon after is a double press");
+    CHECK(c == TK_PRESS && d == TK_PRESS && e == TK_PRESS,
+          "...a third is single again, and so is one 400 ms later, or on another cell");
+
+    fresh();
+    run_app("<Alt-X>");
+    col = t_col(24, "F3 Open");
+    fresh();
+    t_mouse(TK_PRESS, 24, col + 1);
+    t_mouse(TK_RELEASE, 24, col + 1);
+    run_app("<Alt-X>");
+    CHECK(ncmds == 2 && cmds[0] == C_OPEN && seen[0] == TK_F3, "a press on F3 Open in the key row is F3, so File > Open");
+    fresh();
+    t_mouse(TK_PRESS, 24, col + 1);
+    t_mouse(TK_PRESS, 24, col + 1);
+    run_app("<Alt-X>");
+    CHECK(ncmds == 2 && cmds[0] == C_OPEN, "...a double press on it is one press, not two");
+    fresh();
+    t_mouse(TK_PRESS, 24, 79);
+    run_app("<Alt-X>");
+    CHECK(ncmds == 1 && seen[0] == TK_MOUSE, "a press on the key row past its items is a plain mouse event");
+    fresh();
+    grab_f3 = 1;
+    run_app("<F3><Alt-X>");
+    CHECK(ncmds == 1 && cmds[0] == C_EXIT && seen[0] == TK_F3, "the program sees a key before the menus' item keys");
+    fresh();
+    run_app("<F7><Alt-X>");
+    CHECK(ncmds == 1 && seen[0] == TK_F7, "an item that isn't shown: its key does nothing");
+    fresh();
+    secret_on = 1;
+    run_app("<F7><Alt-X>");
+    CHECK(ncmds == 2 && cmds[0] == C_SECRET, "...shown, its key gives its command");
+}
+
+static void test_lines(void)
+{
+    puts("25 and 50 lines");
+    open_screen();
+    CHECK(tk_lines(50) == 50 && tk_rows == 50, "tk_lines(50): the screen has 50");
+    tk_paint();
+    tk_show(0, 0, 0);
+    CHECK(t_has(49, "F1 Help") && t_col(48, "left side") == 1 && t_has(0, "File"),
+          "...the key row on row 49, the status row on 48, the bar on 0");
+    CHECK(tk_lines(25) == 25 && tk_rows == 25, "...and back to 25");
+    close_screen();
+    open_screen();
+    t_lines_ok = 0;
+    CHECK(tk_lines(50) == 25 && tk_rows == 25, "a screen that can't: tk_lines says 25, and it stays so");
+    close_screen();
+    fresh();
+    t_rows = 50;
+    run_app("<Alt-X>");
+    CHECK(t_has(49, "F1 Help") && t_lines_calls == 1, "TK started at 50 lines sets them, and draws for them");
+}
+
+/* While a program runs: the screen gets 50 lines, as a program may leave. */
+static void hook_50(const char *cmd)
+{
+    (void)cmd;
+    t_rows = 50;
+}
+
+static void test_exec(void)
+{
+    char longcmd[200];
+    puts("Running another program");
+    open_screen();
+    t_shapes_ok = 1;
+    tk_shapes(codes2, 2, dots16, dots8);
+    t_run_status = 7;
+    CHECK(tk_exec("TOOL.EXE A B", TK_EXEC_PAUSE) == 7 && t_nruns == 1 && !strcmp(t_runs[0].cmd, "TOOL.EXE A B")
+          && t_runs[0].flags == TK_EXEC_PAUSE, "tk_exec runs the command, with its flags, and returns its status");
+    CHECK(!t_runs[0].shapes_live, "...with the display's own shapes");
+    CHECK(t_shapes_live && t_shape_calls == 2, "...and gives the program's shapes again after");
+    t_run_hook = hook_50;
+    tk_exec("ODD.EXE", 0);
+    CHECK(tk_rows == 25 && t_rows == 25, "...a program that leaves 50 lines: TK's 25 come back, and its cells");
+    t_run_hook = NULL;
+    memset(longcmd, 'x', 130);
+    longcmd[130] = 0;
+    CHECK(tk_exec(longcmd, 0) == -1 && t_nruns == 2, "a command longer than DOS takes: -1, and nothing run");
+    close_screen();
+}
+
+/* ---- the ways out: a crash, and running out of memory -------------------------------- */
+/* In a child process: TK takes the screen with DOSDev's colours and shapes
+ * of its own, then the child dies as asked. The parent reads, through a
+ * pipe, what was put back, and checks how the child ended. */
+static int child_ending(int how, char *got, int size, int *status)
+{
+    int fd[2], n;
+    pid_t pid;
+    if (pipe(fd))
+        return -1;
+    fflush(stdout);
+    pid = fork();
+    if (pid == 0) {
+        struct rlimit no = { 0, 0 };
+        setrlimit(RLIMIT_CORE, &no);
+        close(fd[0]);
+        if (!freopen("/dev/null", "w", stderr))
+            _exit(9);
+        fresh();
+        setenv("DOSDEV_PALETTE", PAL_MIDNIGHT, 1);
+        tk_init(&app);
+        t_shapes_ok = 1;
+        tk_shapes(codes2, 2, dots16, dots8);
+        t_report_fd = fd[1];
+        if (how == 0)
+            tk_alloc(NULL, (size_t)-1 / 2);
+        else
+            raise(how);
+        _exit(8);
+    }
+    close(fd[1]);
+    n = (int)read(fd[0], got, size - 1);
+    close(fd[0]);
+    got[n > 0 ? n : 0] = 0;
+    waitpid(pid, status, 0);
+    return n;
+}
+
+static void test_ways_out(void)
+{
+    static const int sigs[] = { SIGSEGV, SIGFPE, SIGABRT, SIGILL };
+    static const char *const names[] = { "SIGSEGV", "SIGFPE", "SIGABRT", "SIGILL" };
+    char got[64], what[120];
+    int i, st = 0;
+    puts("Every way out puts the screen back");
+    fresh();
+    t_shapes_ok = 1;
+    setenv("DOSDEV_PALETTE", PAL_MIDNIGHT, 1);
+    {
+        int fd[2];
+        long n;
+        if (pipe(fd) == 0) {
+            t_keys("<Alt-X>");
+            tk_init(&app);
+            tk_shapes(codes2, 2, dots16, dots8);
+            t_report_fd = fd[1];
+            tk_run();
+            tk_done();
+            t_report_fd = -1;
+            close(fd[1]);
+            n = read(fd[0], got, sizeof got - 1);
+            close(fd[0]);
+            got[n > 0 ? n : 0] = 0;
+            CHECK(!strcmp(got, "SPD"), "leaving: the shapes, then the colours, then the screen, each once");
+        }
+    }
+    unsetenv("DOSDEV_PALETTE");
+    for (i = 0; i < 4; i++) {
+        child_ending(sigs[i], got, sizeof got, &st);
+        snprintf(what, sizeof what, "%s: the shapes, the colours and the screen put back, then the program ends by it",
+                 names[i]);
+        CHECK(!strcmp(got, "SPD") && WIFSIGNALED(st) && WTERMSIG(st) == sigs[i], what);
+    }
+    child_ending(0, got, sizeof got, &st);
+    CHECK(!strcmp(got, "SPD") && WIFEXITED(st) && WEXITSTATUS(st) == 3,
+          "out of memory: all put back, then the program ends with status 3");
+    unsetenv("DOSDEV_PALETTE");
+}
+
+/* ---- the menu bar, from its table ---------------------------------------------------- */
+
+static void test_menus(void)
+{
+    static const struct { const char *keys; int cmd; } v[] = {
+        { "<Alt-F>o", C_OPEN }, { "<Alt-F>s", C_SAVE }, { "<Alt-F>x", C_EXIT }, { "<Alt-V>w", C_WRAP },
+        { "<Alt-H>m", C_MANUAL }, { "<Alt-H>a", C_ABOUT }, { "<Alt-f>o", C_OPEN },
+        { "<F10>\n\n", C_OPEN }, { "<F10><Down><Down>\n", C_SAVE }, { "<F10><Right><Right>\n<Down>\n", C_ABOUT },
+        { "<F10><Left>\n\n", C_MANUAL }, { "<F10>h\n", C_MANUAL },
+        { "<Alt-F><End>\n", C_EXIT }, { "<Alt-F><Down><End><Home>\n", C_OPEN },
+        { "<Alt-F><Up>\n", C_EXIT }, { "<Alt-F><End><Down>\n", C_OPEN }, { "<Alt-F><Down><Down>\n", C_EXIT },
+        { "<Alt-F><Right>\n", C_WRAP }, { "<Alt-F><Left>\n", C_MANUAL }, { "<Alt-F><Alt-H>\n", C_MANUAL },
+        { "<F3>", C_OPEN }, { "<F2>", C_SAVE }, { "<F1>", C_MANUAL },
+    };
+    char what[200];
+    int i, got, r, c;
+    puts("The menu bar, from its table");
+    for (i = 0; i < (int)(sizeof v / sizeof v[0]); i++) {
+        got = command_of(v[i].keys);
+        snprintf(what, sizeof what, "%s gives command %d (got %d)", v[i].keys, v[i].cmd, got);
+        CHECK(got == v[i].cmd, what);
+    }
+    CHECK(command_of("<Alt-F><Esc>") == C_EXIT && command_of("<F10><Esc>") == C_EXIT && command_of("<Alt-F><F10>") == C_EXIT,
+          "Esc or F10 closes the bar or a menu, choosing nothing");
+    CHECK(command_of("<Alt-Q>") == C_EXIT && seen[0] == (TK_ALT | 'Q'), "Alt and a letter no title has goes to the program");
+
+    fresh();
+    run_app("<Alt-F><Snap><Esc><Alt-X>");
+    t_use_snap();
+    r = t_find("Open...");
+    c = r > 0 ? t_col(r, "Open...") : -1;
+    CHECK(r == 2 && c == 2 && t_has(r, "F3") && t_col(r, "F3") > c + 10, "Alt+F opens File under its title, F3 at Open's right");
+    CHECK(t_attr(r, c) == tk_attr[TK_A_MENUSELHOT] && t_attr(r, c + 1) == tk_attr[TK_A_MENUSEL],
+          "...its first item lit, its hot letter in the lit hot colour");
+    CHECK(t_char(r + 2, 0) == TK_CH_LT && t_char(r + 2, 1) == TK_CH_H && t_has(r + 3, "Exit") && t_has(r + 3, "Alt+X"),
+          "...a line between items, then Exit with Alt+X");
+    CHECK(t_attr(r + 1, c) == tk_attr[TK_A_MENUHOT] && t_attr(0, 2) == tk_attr[TK_A_MENUSEL],
+          "...the other items in the menu's colours, and File lit on the bar");
+    CHECK(t_col(23, "left side") == 1, "...the program drawn beneath");
+    fresh();
+    run_app("<F10><Snap><Esc><Alt-X>");
+    t_use_snap();
+    CHECK(t_attr(0, 1) == tk_attr[TK_A_MENUSELHOT] && t_find("Open...") < 0, "F10 lights File on the bar, and opens no menu");
+
+    fresh();
+    run_app("<Alt-V><Snap><Esc><Alt-X>");
+    t_use_snap();
+    CHECK(t_find("Wrap lines") > 0 && t_find("Secret") < 0, "an item whose shown hook says 0 is left out");
+    r = t_find("Wrap lines");
+    CHECK(r > 0 && t_char(r, t_col(r, "Wrap") - 1) != TK_CH_TICK, "...an item not ticked has no tick");
+    fresh();
+    wrap_on = 1;
+    secret_on = 1;
+    run_app("<Alt-V><Snap><Esc><Alt-X>");
+    t_use_snap();
+    r = t_find("Wrap lines");
+    CHECK(r > 0 && t_char(r, t_col(r, "Wrap") - 1) == TK_CH_TICK && t_find("Secret") > r && t_has(t_find("Secret"), "F7"),
+          "...a ticked one has a tick before its label; a shown one is there, with its key");
+}
+
+static void test_menu_mouse(void)
+{
+    int f, v, col;
+    puts("The menu bar and the mouse");
+    fresh();
+    run_app("<Alt-X>");
+    f = t_col(0, "File");
+    v = t_col(0, "View");
+    fresh();
+    t_mouse(TK_PRESS, 0, f);
+    t_mouse(TK_RELEASE, 0, f);
+    t_keys("<Snap>");
+    t_mouse(TK_PRESS, 3, f + 2);
+    t_mouse(TK_RELEASE, 3, f + 2);
+    run_app("<Alt-X>");
+    CHECK(t_snap_has("Open...") && ncmds == 2 && cmds[0] == C_SAVE, "a press on File opens it; a press and release on Save chooses it");
+    fresh();
+    t_mouse(TK_PRESS, 0, f);
+    t_mouse(TK_DRAG, 2, f + 2);
+    t_mouse(TK_DRAG, 3, f + 2);
+    t_mouse(TK_RELEASE, 3, f + 2);
+    run_app("<Alt-X>");
+    CHECK(ncmds == 2 && cmds[0] == C_SAVE, "...pressing on File and letting go on Save chooses it too");
+    fresh();
+    t_mouse(TK_PRESS, 0, f);
+    t_mouse(TK_RELEASE, 0, f);
+    t_mouse(TK_PRESS, 0, f);
+    t_mouse(TK_RELEASE, 0, f);
+    run_app("<Snap><Esc><Alt-X>");
+    CHECK(t_snap_has("Open...") && ncmds == 1, "a double press on File opens it once: the second press doesn't close it");
+    fresh();
+    t_mouse(TK_PRESS, 0, f);
+    t_mouse(TK_RELEASE, 0, f);
+    t_wait(1000);
+    t_mouse(TK_PRESS, 0, f);
+    run_app("<Snap><Alt-X>");
+    CHECK(!t_snap_has("Open...") && ncmds == 1, "...two single presses on it open it and close it");
+    fresh();
+    t_mouse(TK_PRESS, 0, f);
+    t_mouse(TK_RELEASE, 0, f);
+    t_mouse(TK_PRESS, 0, v);
+    t_keys("<Snap>");
+    run_app("<Esc><Alt-X>");
+    CHECK(t_snap_has("Wrap lines"), "with File open, a press on View opens View");
+    fresh();
+    t_mouse(TK_PRESS, 0, f);
+    t_mouse(TK_RELEASE, 0, f);
+    t_mouse(TK_PRESS, 15, 50);
+    run_app("<Snap><Alt-X>");
+    CHECK(!t_snap_has("Open...") && ncmds == 1, "a press outside an open menu closes it, choosing nothing");
+    fresh();
+    run_app("<Alt-X>");
+    col = t_col(24, "F1 Help");
+    fresh();
+    t_keys("<Alt-F>");
+    t_mouse(TK_PRESS, 24, col + 1);
+    t_mouse(TK_PRESS, 24, col + 1);
+    run_app("<Alt-X>");
+    CHECK(ncmds == 1 && cmds[0] == C_EXIT, "with a menu open, a double click on F1 Help closes the menu and runs nothing");
+    fresh();
+    t_mouse(TK_PRESS, 24, col + 1);
+    run_app("<Alt-X>");
+    CHECK(ncmds == 2 && cmds[0] == C_MANUAL, "...while a single press on it gives F1");
+}
+
+/* ---- main ------------------------------------------------------------------------------ */
+
+static char work[200];
+
+int main(int argc, char **argv)
+{
+    setvbuf(stdout, NULL, _IOLBF, 0);
+    snprintf(work, sizeof work, "%s", argc > 1 ? argv[1] : "/tmp/tktests");
+    mkdir(work, 0755);
+    snprintf(t_root, sizeof t_root, "%s", work);
+    unsetenv("DOSDEV_THEME");
+    unsetenv("DOSDEV_PALETTE");
+    test_drawing();
+    test_themes();
+    test_shapes();
+    test_start();
+    test_rows();
+    test_key_and_mouse();
+    test_lines();
+    test_exec();
+    test_ways_out();
+    test_menus();
+    test_menu_mouse();
+    printf("\nTK: %d passed, %d failed\n", t_passes, t_fails);
+    return t_fails != 0;
+}
