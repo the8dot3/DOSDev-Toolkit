@@ -71,6 +71,7 @@ extern int t_report_fd;
 /* Drives are folders: with t_root "/tmp/x", D:\PROJ is /tmp/x/D/PROJ. */
 extern char t_root[TK_PATH];
 extern char t_dir_fail[TK_PATH];       /* a folder tk_plat_dir says it can't read */
+extern int t_rename_fail;              /* set: the next tk_plat_rename fails */
 int t_host(const char *path, char *out, size_t size);   /* the host's path for a TK path: 0, or -1 */
 /* Nothing runs: each command is kept, with its flags, the folder the last
  * tk_plat_chdir went to, and whether the program's shapes were still on. */

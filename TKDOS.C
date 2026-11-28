@@ -807,9 +807,8 @@ int tk_plat_dir(const char *dir, int (*each)(const TK_Entry *e, void *ctx), void
     char pat[TK_PATH];
     struct ffblk f;
     TK_Entry e;
-    if (strlen(dir) > TK_PATH - 5)
+    if (tk_join(dir, "*.*", pat))
         return -1;
-    tk_join(dir, "*.*", pat);
     /* An empty root has no . and .., so it finds nothing at all; that
      * is no error if the drive itself can be read. */
     if (findfirst(pat, &f, DOS_RDONLY | DOS_HIDDEN | DOS_SYSTEM | DOS_DIREC | DOS_ARCH))

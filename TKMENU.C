@@ -77,6 +77,10 @@ static int build(int m, TK_Item *out)
     }
     while (n > 0 && !out[n - 1].label)
         n--;                           /* nor last */
+    if (n > TK_DESK_ROWS - 2)          /* no more than fit above the status row */
+        n = TK_DESK_ROWS - 2;
+    while (n > 0 && !out[n - 1].label)
+        n--;
     return n;
 }
 

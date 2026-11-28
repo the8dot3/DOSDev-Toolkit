@@ -83,7 +83,7 @@ static void command(int cmd)
 {
     char path[TK_PATH];
     TK_Entry e;
-    if (cmd == CMD_OPEN && tk_pick_file("Open a file", folder, path) == 0 && tk_stat(path, &e) == 0)
+    if (cmd == CMD_OPEN && tk_pick_file("Open a file", folder, path, 0) == 0 && tk_stat(path, &e) == 0)
         show_size(path, e.size);
     if (cmd == CMD_EXIT)
         tk_quit();

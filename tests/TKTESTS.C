@@ -338,9 +338,25 @@ static void test_start(void)
     h = signal(SIGINT, SIG_DFL);
     signal(SIGINT, h);
     CHECK(h == SIG_IGN, "while TK has the screen, SIGINT is ignored: Ctrl+C is a key, not a way to stop");
-    raise(SIGINT);
-    CHECK(1, "...raising it does nothing");
     tk_done();
+    {
+        /* in a child, so a SIGINT that is not ignored ends the child, not the tests */
+        int st = 0;
+        pid_t pid;
+        fflush(stdout);
+        pid = fork();
+        if (pid == 0) {
+            fresh();
+            tk_init(&app);
+            raise(SIGINT);
+            tk_done();
+            _exit(0);
+        }
+        waitpid(pid, &st, 0);
+        CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0, "...raising it in a program that has TK's screen does nothing");
+    }
+    fresh();
+    tk_init(&app);
     tk_done();
     h = signal(SIGINT, SIG_DFL);
     CHECK(h == SIG_DFL && t_dones == 1, "tk_done puts SIGINT back as it was, and is safe to call twice");
@@ -1203,60 +1219,60 @@ static void test_picker(void)
     open_screen();
     strcpy(out, "unchanged");
     t_keys("<Snap><Down><Down>\n");
-    st = tk_pick_file("Open a file", "D:\\PROJ", out);
+    st = tk_pick_file("Open a file", "D:\\PROJ", out, 0);
     CHECK(t_snap_has(" Open a file ") && t_snap_has("D:\\PROJ") && t_snap_has(" ..") && t_snap_has(" LIBS\\")
           && t_snap_has(" MAIN.C") && !t_snap_has(".hidden"), "it shows the folder: .., its folders with a \\, its files");
     CHECK(st == 0 && !strcmp(out, "D:\\PROJ\\GFX.C"), "the first entry after .. lit; Down twice and Enter: GFX.C, with its whole path");
     t_keys("m\n");
-    CHECK(tk_pick_file("Open", "D:\\PROJ", out) == 0 && !strcmp(out, "D:\\PROJ\\MAIN.C"), "a letter goes to the next name with it");
+    CHECK(tk_pick_file("Open", "D:\\PROJ", out, 0) == 0 && !strcmp(out, "D:\\PROJ\\MAIN.C"), "a letter goes to the next name with it");
     t_keys("\n<Snap>\n");
-    CHECK(tk_pick_file("Open", "D:\\PROJ", out) == 0 && !strcmp(out, "D:\\PROJ\\LIBS\\UTIL.C") && t_snap_has("D:\\PROJ\\LIBS"),
+    CHECK(tk_pick_file("Open", "D:\\PROJ", out, 0) == 0 && !strcmp(out, "D:\\PROJ\\LIBS\\UTIL.C") && t_snap_has("D:\\PROJ\\LIBS"),
           "Enter on a folder goes in");
     t_keys("<Up>\n<Down><Down>\n");
-    CHECK(tk_pick_file("Open", "D:\\PROJ\\LIBS", out) == 0 && !strcmp(out, "D:\\PROJ\\GFX.C"),
+    CHECK(tk_pick_file("Open", "D:\\PROJ\\LIBS", out, 0) == 0 && !strcmp(out, "D:\\PROJ\\GFX.C"),
           "...Enter on .. goes up, with the folder it came from lit");
     strcpy(out, "same");
     t_keys("<Bksp><Snap><Esc>");
-    st = tk_pick_file("Open", "D:\\PROJ\\LIBS", out);
+    st = tk_pick_file("Open", "D:\\PROJ\\LIBS", out, 0);
     CHECK(st == -1 && !strcmp(out, "same") && t_snap_has(" LIBS\\") && !t_snap_has("D:\\PROJ\\LIBS"),
           "Backspace goes up too; Esc is -1, and out is left as it was");
     close_screen();
 
     open_screen();
     t_keys("<Up>\n<Snap>c\n\n");
-    st = tk_pick_file("Open", "D:\\", out);
+    st = tk_pick_file("Open", "D:\\", out, 0);
     CHECK(t_snap_has(" C:") && t_snap_has(" D:") && t_snap_has(" E:"), "at a root, .. is the list of drives");
     CHECK(st == 0 && !strcmp(out, "C:\\AUTOEXEC.BAT"), "...a drive goes to its root");
     strcpy(t_dir_fail, "D:\\PROJ\\SUB");
     t_keys("<Down>\n<Snap>\n<Esc>");
-    st = tk_pick_file("Open", "D:\\PROJ", out);
+    st = tk_pick_file("Open", "D:\\PROJ", out, 0);
     CHECK(st == -1 && t_snap_has("D:\\PROJ\\SUB can't be read."), "a folder that can't be read: a message, and the picker stays");
     t_dir_fail[0] = 0;
     t_keys("<Snap><Esc>");
-    tk_pick_file("Open", "D:\\NOPE", out);
+    tk_pick_file("Open", "D:\\NOPE", out, 0);
     CHECK(t_snap_has("D:\\ ") && t_snap_has(" PROJ\\"), "a start folder that can't be read: its drive's root");
     close_screen();
 
     open_screen();
     t_keys("<Snap><Esc>");
-    tk_pick_file("Open", "D:\\PROJ", out);
+    tk_pick_file("Open", "D:\\PROJ", out, 0);
     t_use_snap();
     r = t_find(" GFX.C");
     t_mouse(TK_PRESS, r, 20);
     t_mouse(TK_PRESS, r, 20);
-    CHECK(r > 0 && tk_pick_file("Open", "D:\\PROJ", out) == 0 && !strcmp(out, "D:\\PROJ\\GFX.C"),
+    CHECK(r > 0 && tk_pick_file("Open", "D:\\PROJ", out, 0) == 0 && !strcmp(out, "D:\\PROJ\\GFX.C"),
           "a double press on a file chooses it");
     tk_mouse_press(r, 20);             /* a press that was not the picker's, as one closing a menu */
     t_mouse(TK_PRESS, r, 20);
     t_keys("<Esc>");
-    CHECK(tk_pick_file("Open", "D:\\PROJ", out) == -1, "...but not when its first press was not the picker's");
+    CHECK(tk_pick_file("Open", "D:\\PROJ", out, 0) == -1, "...but not when its first press was not the picker's");
     t_wait(1000);
     t_mouse(TK_PRESS, r, 20);
     r = t_find("Cancel");
     t_mouse(TK_PRESS, r, t_col(r, "Open") + 1);
-    CHECK(tk_pick_file("Open", "D:\\PROJ", out) == 0 && !strcmp(out, "D:\\PROJ\\GFX.C"), "a press, then Open: that file");
+    CHECK(tk_pick_file("Open", "D:\\PROJ", out, 0) == 0 && !strcmp(out, "D:\\PROJ\\GFX.C"), "a press, then Open: that file");
     t_mouse(TK_PRESS, r, t_col(r, "Cancel") + 1);
-    CHECK(tk_pick_file("Open", "D:\\PROJ", out) == -1, "...Cancel: -1");
+    CHECK(tk_pick_file("Open", "D:\\PROJ", out, 0) == -1, "...Cancel: -1");
     close_screen();
 }
 
@@ -1311,6 +1327,314 @@ static void test_ini(void)
     tk_ini_free(&ini);
 }
 
+
+/* ---- the review of 0.1: each finding, tested ------------------------------------------ */
+
+static void test_long_paths(void)
+{
+    char d[300], rel[600], tk[400], out[TK_PATH], p[TK_PATH];
+    int st;
+    puts("Paths too long for TK");
+    CHECK(tk_join("D:\\A", "B.C", p) == 0 && !strcmp(p, "D:\\A\\B.C"), "tk_join: 0 when the path fits");
+    memset(d, 'a', 250);
+    d[250] = 0;
+    snprintf(tk, sizeof tk, "D:\\%s", d);
+    CHECK(tk_join(tk, "abcdefghij.txt", p) == -1 && strlen(p) == TK_PATH - 1, "...-1 when it does not (out cut at TK_PATH - 1)");
+    memset(d, 'a', 240);
+    d[240] = 0;
+    snprintf(rel, sizeof rel, "D/%s", d);
+    mkdir(at(rel), 0755);
+    snprintf(rel, sizeof rel, "D/%s/abcdefghijklmnopqrstu.txt", d);
+    make_file(rel, 1);
+    snprintf(tk, sizeof tk, "D:\\%s", d);
+    open_screen();
+    strcpy(out, "same");
+    t_keys("\n<Snap>\n<Esc>");
+    st = tk_pick_file("Open", tk, out, 0);
+    CHECK(st == -1 && !strcmp(out, "same") && t_snap_has("too long"),
+          "the picker: a file whose path is too long is not returned; a message says so");
+    close_screen();
+    snprintf(rel, sizeof rel, "D/%s/abcdefghijklmnopqrstu.txt", d);
+    unlink(at(rel));
+    snprintf(rel, sizeof rel, "D/%s", d);
+    rmdir(at(rel));
+    {
+        TK_Ini ini = { 0 };
+        char path[TK_PATH];
+        memset(path, 'b', 257);            /* "C:\bbb...b\X.INI": its folder is 252 characters */
+        memcpy(path, "C:\\", 3);
+        memcpy(path + 251, "\\X.INI", 7);
+        tk_ini_set(&ini, NULL, "a", "1");
+        CHECK(tk_ini_save(&ini, path) == -1, "tk_ini_save: a path whose temporary name won't fit: -1, nothing written");
+        tk_ini_free(&ini);
+    }
+}
+
+/* The child ends without tk_done; what was put back reaches the parent. */
+static void test_atexit(void)
+{
+    char got[64];
+    int fd[2], n = 0, st = 0, k;
+    pid_t pid;
+    puts("Ending without tk_done");
+    if (pipe(fd))
+        return;
+    fflush(stdout);
+    pid = fork();
+    if (pid == 0) {
+        close(fd[0]);
+        fresh();
+        setenv("DOSDEV_PALETTE", PAL_MIDNIGHT, 1);
+        tk_init(&app);
+        t_shapes_ok = 1;
+        tk_shapes(codes2, 2, dots16, dots8);
+        t_report_fd = fd[1];
+        exit(4);
+    }
+    close(fd[1]);
+    while ((k = (int)read(fd[0], got + n, sizeof got - 1 - n)) > 0)
+        n += k;
+    close(fd[0]);
+    got[n > 0 ? n : 0] = 0;
+    waitpid(pid, &st, 0);
+    CHECK(!strcmp(got, "SPD") && WIFEXITED(st) && WEXITSTATUS(st) == 4,
+          "exit() without tk_done: the shapes, colours and screen are put back, once, and the status kept");
+}
+
+static void test_box_limits(void)
+{
+    char title[120], many[200];
+    int r, c, left, right, i;
+    puts("A message's limits");
+    open_screen();
+    t_keys("<Snap>\n");
+    tk_message("A title that is much longer than the box it sits in, by far", "Short.");
+    t_use_snap();
+    r = t_find("A title that is much longer than the box it sits in, by far");
+    c = t_col(r, "A title");
+    for (left = c; left > 0 && t_char(r, left) != TK_CH_TLL; left--)
+        ;
+    for (right = c; right < 79 && t_char(r, right) != TK_CH_TRR; right++)
+        ;
+    CHECK(r > 0 && t_char(r, left) == TK_CH_TLL && t_char(r, right) == TK_CH_TRR && right > c + 58,
+          "a long title: the box is made wide enough for it, inside the frame");
+    memset(title, 'T', 100);
+    title[100] = 0;
+    t_keys("<Snap>\n");
+    tk_message(title, "Short.");
+    t_use_snap();
+    r = t_find("TTTT");
+    CHECK(r > 0 && t_has(r, "...") && t_char(r, 0) != 'T' && t_char(r, 79) != 'T' && t_char(r, 2) == TK_CH_TLL,
+          "...one wider than the screen: the box as wide as the screen allows, the title cut with ...");
+    many[0] = 0;
+    for (i = 1; i <= 14; i++)
+        snprintf(many + strlen(many), sizeof many - strlen(many), "Line %d\n", i);
+    t_keys("<Snap>\n");
+    tk_message("Many", many);
+    CHECK(t_snap_has("Line 11") && !t_snap_has("Line 13") && t_snap_has("..."),
+          "more than 12 lines: the 12th ends with ..., and the rest is not shown");
+    t_keys("<Snap>\n");
+    tk_ask("Many", many, "~Y~es|~N~o", 0);
+    CHECK(!t_snap_has("Line 13") && t_snap_has("..."), "...the same in a question");
+    close_screen();
+}
+
+static void test_picker_hidden(void)
+{
+    char out[TK_PATH];
+    puts("The file picker and hidden files");
+    open_screen();
+    t_keys("<Snap><Esc>");
+    tk_pick_file("Open", "D:\\PROJ", out, 0);
+    CHECK(!t_snap_has(".hidden"), "flags 0: hidden files are left out");
+    t_keys("<Snap><Down><Down>\n");
+    CHECK(tk_pick_file("Open", "D:\\PROJ", out, TK_DIR_HIDDEN) == 0 && t_snap_has(" .hidden") && !strcmp(out, "D:\\PROJ\\.hidden"),
+          "TK_DIR_HIDDEN: they are shown, and can be chosen");
+    t_keys("<Snap><Esc>");
+    tk_pick_file("Open", "D:\\PROJ", out, TK_DIR_FILES);
+    CHECK(t_snap_has(" LIBS\\"), "...TK_DIR_FILES is not passed on: the picker always shows its folders");
+    close_screen();
+}
+
+static int tall_got;
+static void tall_command(int cmd) { tall_got = cmd; }
+static const TK_Item tall_items[] = {
+    { "~A~1", "", 0, 1, NULL, NULL }, { "~B~2", "", 0, 2, NULL, NULL }, { "~C~3", "", 0, 3, NULL, NULL },
+    { "~D~4", "", 0, 4, NULL, NULL }, { "~E~5", "", 0, 5, NULL, NULL }, { "~F~6", "", 0, 6, NULL, NULL },
+    { "~G~7", "", 0, 7, NULL, NULL }, { "~H~8", "", 0, 8, NULL, NULL }, { "~I~9", "", 0, 9, NULL, NULL },
+    { "~J~10", "", 0, 10, NULL, NULL }, { "~K~11", "", 0, 11, NULL, NULL }, { "~L~12", "", 0, 12, NULL, NULL },
+    { "~M~13", "", 0, 13, NULL, NULL }, { "~N~14", "", 0, 14, NULL, NULL }, { "~O~15", "", 0, 15, NULL, NULL },
+    { "~P~16", "", 0, 16, NULL, NULL }, { "~Q~17", "", 0, 17, NULL, NULL }, { "~R~18", "", 0, 18, NULL, NULL },
+    { "~S~19", "", 0, 19, NULL, NULL }, { "~T~20", "", 0, 20, NULL, NULL }, { "~U~21", "", 0, 21, NULL, NULL },
+    { "~V~22", "", 0, 22, NULL, NULL }, { "~W~23", "", 0, 23, NULL, NULL }, { "~X~24", "", 0, 24, NULL, NULL },
+    { "~Y~25", "", TK_F9, 25, NULL, NULL }, TK_MENU_END
+};
+static const TK_Menu tall_menus[] = { { "~F~ile", tall_items }, { NULL, NULL } };
+static const TK_App tall_app = { tall_menus, NULL, NULL, tall_command, NULL };
+
+static void test_tall_menu(void)
+{
+    int r, ok;
+    puts("A menu taller than the desktop");
+    fresh();
+    tk_init(&tall_app);
+    t_keys("<Alt-F><End><Snap>\n");
+    tk_handle(tk_key());
+    t_use_snap();
+    r = t_find("T20");
+    ok = r == 21 && t_char(22, 0) == TK_CH_BL && t_find("U21") < 0;
+    CHECK(ok && tall_got == 20, "at 25 lines: 20 items shown, the box above the status row; End takes the last shown");
+    t_keys("<Alt-F>y<Esc>");
+    tall_got = 0;
+    tk_handle(tk_key());
+    CHECK(tall_got == 0, "...an item not shown can't be chosen in the menu");
+    t_keys("<F9>");
+    tk_handle(tk_key());
+    CHECK(tall_got == 25, "...but its key still works");
+    tk_lines(50);
+    t_keys("<Alt-F><End>\n");
+    tk_handle(tk_key());
+    CHECK(tall_got == 25, "at 50 lines all 25 fit");
+    tk_done();
+}
+
+static void test_input_max(void)
+{
+    char b[4] = "abc", guard[4] = "xyz";
+    puts("A line to type, with no room");
+    open_screen();
+    t_keys("q\n");
+    CHECK(tk_input("Go", "Folder:", b + 1, 0) == -1 && !strcmp(b, "abc") && !strcmp(guard, "xyz"),
+          "tk_input with max 0: -1 at once, and nothing written");
+    t_nkeys = t_kpos = t_extra = 0;
+    close_screen();
+}
+
+static void test_shapes_null(void)
+{
+    puts("Shapes for one height only");
+    open_screen();
+    t_shapes_ok = 1;
+    CHECK(tk_shapes(codes2, 2, dots16, NULL) == 0 && t_shapes_live && tk_safe(0xC6) == '.', "16 rows only, at 25 lines: shown");
+    tk_lines(50);
+    CHECK(!t_shapes_live && !tk_shapes_on() && tk_safe(0xC6) == 0xC6, "...at 50 lines: the display's own shapes");
+    tk_lines(25);
+    CHECK(t_shapes_live && tk_shapes_on(), "...and back at 25, the program's again");
+    CHECK(tk_shapes(codes2, 2, NULL, dots8) == -1 && !t_shapes_live && !tk_shapes_on(), "8 rows only, at 25 lines: -1, none shown");
+    tk_lines(50);
+    CHECK(t_shapes_live && tk_shapes_on() && t_shape_height == 8, "...at 50 lines: shown");
+    tk_lines(25);
+    CHECK(tk_shapes(codes2, 2, NULL, NULL) == -1 && !tk_shapes_on(), "neither: -1");
+    close_screen();
+}
+
+static void test_ini_rename_fail(void)
+{
+    TK_Ini ini = { 0 };
+    puts("A settings file whose last step fails");
+    mkdir(at("C/CFG"), 0755);
+    write_text("C/CFG/R.INI", "a = 1\r\n");
+    tk_ini_load(&ini, "C:\\CFG\\R.INI");
+    tk_ini_set(&ini, NULL, "a", "2");
+    t_rename_fail = 1;
+    CHECK(tk_ini_save(&ini, "C:\\CFG\\R.INI") == -1, "the rename fails: -1");
+    CHECK(!strcmp(read_file("C/CFG/TK$INI.TMP"), "a = 2\r\n"), "...the new settings are kept in TK$INI.TMP");
+    t_rename_fail = 0;
+    tk_ini_free(&ini);
+    unlink(at("C/CFG/TK$INI.TMP"));
+}
+
+static void test_paging(void)
+{
+    static const char *book2[60];
+    static char lines[50][24];
+    char names[40][16];
+    const char *items[40];
+    int i, r;
+    puts("Paging, and a dialog at 50 lines");
+    for (i = 0; i < 40; i++) {
+        snprintf(names[i], sizeof names[i], "I%02d", i % 100);
+        items[i] = names[i];
+    }
+    open_screen();
+    t_keys("<End><Snap>\n");
+    CHECK(tk_pick("T", items, 40, 0, -1, -1) == 39 && t_snap_has(" I39 ") && !t_snap_has(" I00 "),
+          "tk_pick: End goes to the last item, and the list scrolls to show it");
+    t_keys("<End><PgUp><Snap>\n");
+    CHECK(tk_pick("T", items, 40, 0, -1, -1) == 0 && t_snap_has(" I00 "), "...PgUp to the first");
+    t_keys("<Down><Down><Down>\n");
+    CHECK(tk_pick("T", items, 40, 37, -1, -1) == 39, "...Down stops at the last");
+    book2[0] = "Long";
+    book2[1] = "";
+    book2[2] = "Intro.";
+    book2[3] = "";
+    book2[4] = "Topic";
+    book2[5] = "-----";
+    for (i = 0; i < 50; i++) {
+        snprintf(lines[i], sizeof lines[i], "Line %02d", i);
+        book2[6 + i] = lines[i];
+    }
+    book2[56] = NULL;
+    t_keys("\n<Snap><Esc><Esc>");
+    tk_manual(book2, NULL);
+    CHECK(t_snap_has("Line 00") && !t_snap_has("Line 49"), "tk_manual: a long topic shows its first page");
+    t_keys("\n<PgDn><Snap><Esc><Esc>");
+    tk_manual(book2, NULL);
+    CHECK(!t_snap_has("Line 00") && t_snap_has("Line 30"), "...PgDn the next");
+    t_keys("\n<End><Snap><Esc><Esc>");
+    tk_manual(book2, NULL);
+    CHECK(t_snap_has("Line 49") && !t_snap_has("Line 10"), "...End the last page");
+    t_keys("\n<End><Home><Down><Snap><Esc><Esc>");
+    tk_manual(book2, NULL);
+    CHECK(t_snap_has("Line 01") && !t_snap_has("Line 00"), "...Home the first, Down one line on");
+    t_keys("\n");
+    t_wheel(10, 10, 1);
+    t_keys("<Snap><Esc><Esc>");
+    tk_manual(book2, NULL);
+    CHECK(t_snap_has("Line 03") && !t_snap_has("Line 02"), "...the wheel 3 lines");
+    tk_lines(50);
+    t_keys("<Snap>\n");
+    tk_message("Fifty", "At fifty lines.");
+    t_use_snap();
+    r = t_find("At fifty lines.");
+    CHECK(r > 20 && r < 28 && t_has(49, "F1 Help"), "a message at 50 lines is in the middle of the 50");
+    t_keys("<Snap><Esc><Esc>");
+    tk_manual(book2, "Topic");
+    CHECK(t_snap_has("Line 40"), "...and the manual uses the taller page");
+    close_screen();
+}
+
+static void test_shell_flag(void)
+{
+    puts("A DOS prompt");
+    open_screen();
+    tk_exec("COMMAND.COM", TK_EXEC_SHELL);
+    CHECK(t_nruns == 1 && t_runs[0].flags == TK_EXEC_SHELL, "TK_EXEC_SHELL reaches the platform");
+    close_screen();
+}
+
+/* The loop TOUR.md shows, written by hand: it must do what tk_run does. */
+static void test_own_loop(void)
+{
+    puts("A main loop of the program's own");
+    fresh();
+    t_keys("ab<F3><Esc><Alt-X>");
+    tk_init(&app);
+    CHECK(tk_running(), "tk_running: 1 after tk_init");
+    tk_paint();
+    tk_show(0, 0, 0);
+    while (tk_running()) {
+        tk_handle(tk_key());
+        if (tk_running() && !tk_pending()) {
+            tk_paint();
+            tk_show(0, 0, 0);
+        }
+    }
+    CHECK(!tk_running() && t_extra == 0 && ncmds == 2 && cmds[0] == C_OPEN && cmds[1] == C_EXIT && seen[0] == 'a',
+          "...0 after tk_quit; the loop ends on Alt+X having given every key");
+    tk_done();
+}
+
 /* ---- main ------------------------------------------------------------------------------ */
 
 int main(int argc, char **argv)
@@ -1343,6 +1667,17 @@ int main(int argc, char **argv)
     test_files();
     test_picker();
     test_ini();
+    test_long_paths();
+    test_atexit();
+    test_box_limits();
+    test_picker_hidden();
+    test_tall_menu();
+    test_input_max();
+    test_shapes_null();
+    test_ini_rename_fail();
+    test_paging();
+    test_shell_flag();
+    test_own_loop();
     printf("\nTK: %d passed, %d failed\n", t_passes, t_fails);
     return t_fails != 0;
 }

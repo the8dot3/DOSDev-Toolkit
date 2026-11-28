@@ -19,7 +19,7 @@ gcc -x c -std=gnu99 -Wall -Wextra -fsyntax-only -I"$T/stubs" -I"$R" "$R/TKDOS.C"
 echo "TKDOS.C: type-checked"
 
 gcc $CF -I"$T/stubs" -I"$R" -o "$W/dostest" $LIB "$R/TKDOS.C" "$T/DOSMOCK.C"
-"$W/dostest"
+(cd "$W" && ./dostest)
 
 gcc $CF -I"$R" -I"$R/host" -o "$W/tktests" $LIB "$R/host/TKHOST.C" "$T/TKTESTS.C"
 "$W/tktests" "$W/files"

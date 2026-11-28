@@ -144,6 +144,7 @@ void t_reset(void)
     t_nruns = t_run_status = 0;
     t_chdir_last[0] = 0;
     t_run_hook = NULL;
+    t_rename_fail = 0;
     t_ms += 1000;
     memset(t_screen, 0, sizeof t_screen);
     memset(t_snap, 0, sizeof t_snap);
@@ -443,9 +444,15 @@ int tk_plat_remove(const char *path)
     return t_host(path, p, sizeof p) || remove(p) ? -1 : 0;
 }
 
+int t_rename_fail;
+
 int tk_plat_rename(const char *from, const char *to)
 {
     char p[TK_PATH + 64], q[TK_PATH + 64];
+    if (t_rename_fail) {
+        t_rename_fail = 0;
+        return -1;
+    }
     return t_host(from, p, sizeof p) || t_host(to, q, sizeof q) || rename(p, q) ? -1 : 0;
 }
 

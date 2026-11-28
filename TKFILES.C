@@ -35,11 +35,12 @@ void tk_parent(const char *path, char *out)
         *s = 0;
 }
 
-void tk_join(const char *dir, const char *name, char *out)
+int tk_join(const char *dir, const char *name, char *out)
 {
     size_t n = strlen(dir);
     int sep = n && dir[n - 1] != '\\' && dir[n - 1] != '/';
-    snprintf(out, TK_PATH, "%s%s%s", dir, sep ? "\\" : "", name);
+    int len = snprintf(out, TK_PATH, "%s%s%s", dir, sep ? "\\" : "", name);
+    return len < 0 || len >= TK_PATH ? -1 : 0;
 }
 
 const char *tk_base_name(const char *path)
@@ -134,6 +135,7 @@ typedef struct {
     TK_Entry *e;
     int n;
     char drives[27];
+    int flags;                         /* tk_dir_read's: TK_DIR_HIDDEN, or 0 */
 } Picker;
 
 static const char *pick_label(int i, void *ctx)
@@ -168,7 +170,7 @@ static int pick_go(Picker *p, TK_List *l, const char *dir, const char *lit)
                 l->cur = i;
         return 0;
     }
-    if (tk_dir_read(dir, &e, &n, 0))
+    if (tk_dir_read(dir, &e, &n, p->flags))
         return -1;
     free(p->e);
     p->e = e;
@@ -198,7 +200,7 @@ static void pick_up(Picker *p, TK_List *l)
     pick_go(p, l, up, name);
 }
 
-int tk_pick_file(const char *title, const char *dir, char *out)
+int tk_pick_file(const char *title, const char *dir, char *out, int flags)
 {
     Picker p;
     TK_List l;
@@ -207,6 +209,7 @@ int tk_pick_file(const char *title, const char *dir, char *out)
     int bx = c + w / 2 - 11, act;
     memset(&p, 0, sizeof p);
     memset(&l, 0, sizeof l);
+    p.flags = flags & TK_DIR_HIDDEN;
     if (dir && dir[0])
         snprintf(path, sizeof path, "%s", dir);
     else
@@ -264,7 +267,13 @@ int tk_pick_file(const char *title, const char *dir, char *out)
             pick_up(&p, &l);
         else {
             const TK_Entry *e = &p.e[l.cur - 1];
-            tk_join(p.here, e->name, path);
+            if (tk_join(p.here, e->name, path)) {
+                char msg[TK_PATH + 80];
+                snprintf(msg, sizeof msg, "The path of %.40s is too long: TK takes paths of up to %d characters.",
+                         e->name, TK_PATH - 1);
+                tk_message(title, msg);
+                continue;
+            }
             if (!(e->attr & TK_FA_DIR)) {
                 snprintf(out, TK_PATH, "%s", path);
                 free(p.e);

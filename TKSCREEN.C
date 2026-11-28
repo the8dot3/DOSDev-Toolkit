@@ -135,13 +135,21 @@ void tk_theme_set(int t)
  * tk_safe draws those as '.'. */
 #define MAXSHAPES 32
 static unsigned char sh_codes[MAXSHAPES], sh_16[MAXSHAPES * 16], sh_8[MAXSHAPES * 8];
-static int sh_n, sh_on;
+static int sh_n, sh_on, has_16, has_8;    /* has_: the program gave shapes of that height */
 static unsigned char is_code[256];
 
+/* The kept shapes for the screen's height; none for a height the program
+ * gave none for (then the display's own, put back if TK's were on). */
 static int give_shapes(void)
 {
     int height = tk_rows >= 50 ? 8 : 16, i;
     memset(is_code, 0, sizeof is_code);
+    if (!(height == 16 ? has_16 : has_8)) {
+        if (sh_on)
+            tk_plat_shapes_done();
+        sh_on = 0;
+        return -1;
+    }
     sh_on = sh_n > 0 && !tk_plat_shapes(sh_codes, height == 16 ? sh_16 : sh_8, sh_n, height);
     for (i = 0; sh_on && i < sh_n; i++)
         is_code[sh_codes[i]] = 1;
@@ -150,24 +158,30 @@ static int give_shapes(void)
 
 int tk_shapes(const unsigned char *codes, int n, const unsigned char *dots16, const unsigned char *dots8)
 {
-    if (n < 1 || n > MAXSHAPES) {
+    int height = tk_rows >= 50 ? 8 : 16;
+    if (n < 1 || n > MAXSHAPES || (!dots16 && !dots8)) {
         tk_shapes_off();
         return -1;
     }
     memcpy(sh_codes, codes, n);
-    memcpy(sh_16, dots16, (size_t)n * 16);
-    memcpy(sh_8, dots8, (size_t)n * 8);
+    has_16 = dots16 != NULL;
+    has_8 = dots8 != NULL;
+    if (has_16)
+        memcpy(sh_16, dots16, (size_t)n * 16);
+    if (has_8)
+        memcpy(sh_8, dots8, (size_t)n * 8);
     sh_n = n;
     if (give_shapes()) {
-        tk_shapes_off();
-        return -1;
+        if (height == 16 ? has_16 : has_8)
+            tk_shapes_off();           /* the display can't: off */
+        return -1;                     /* (else kept, for the other height) */
     }
     return 0;
 }
 
 void tk_shapes_off(void)
 {
-    sh_n = sh_on = 0;
+    sh_n = sh_on = has_16 = has_8 = 0;
     memset(is_code, 0, sizeof is_code);
     tk_plat_shapes_done();
 }

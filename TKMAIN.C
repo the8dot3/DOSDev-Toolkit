@@ -50,6 +50,7 @@ static void crashed(int sig)
 
 int tk_init(const TK_App *app)
 {
+    static int at_exit;
     int i;
     if (taken)
         return 0;
@@ -57,6 +58,9 @@ int tk_init(const TK_App *app)
         return -1;
     tk_app = app;
     taken = 1;
+    running = 1;
+    if (!at_exit)                      /* exit() or a return from main, without tk_done */
+        at_exit = !atexit(tk_done);
     was_int = signal(SIGINT, SIG_IGN);
     for (i = 0; i < NCRASH; i++)
         was[i] = signal(crash_signals[i], crashed);
@@ -91,6 +95,7 @@ static void out_of_memory(void)
     if (!busy && taken) {
         busy = 1;
         restore_screen();
+        taken = 0;                     /* so tk_done, run by exit, does nothing more */
     }
     fputs("Out of memory.\n", stderr);
     exit(3);
@@ -258,9 +263,9 @@ int tk_run(void)
     running = 1;
     tk_paint();
     tk_show(0, 0, 0);
-    while (running) {
+    while (tk_running()) {
         tk_handle(tk_key());
-        if (running && !tk_pending()) {
+        if (tk_running() && !tk_pending()) {
             tk_paint();
             tk_show(0, 0, 0);
         }
@@ -271,6 +276,11 @@ int tk_run(void)
 void tk_quit(void)
 {
     running = 0;
+}
+
+int tk_running(void)
+{
+    return running;
 }
 
 /* ---- the screen's lines, and other programs ------------------------------------------------- */

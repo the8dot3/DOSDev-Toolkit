@@ -176,6 +176,8 @@ int tk_ini_save(const TK_Ini *ini, const char *path)
     char tmp[TK_PATH];
     int i, bad = 0, n = (int)(tk_base_name(path) - path);
     FILE *f;
+    if (n + 10 >= (int)sizeof tmp)
+        return -1;                     /* "TK$INI.TMP" would not fit beside it */
     snprintf(tmp, sizeof tmp, "%.*sTK$INI.TMP", n, path);
     tk_remove(tmp);                    /* one left by a program that stopped half way */
     if (!(f = tk_fopen(tmp, "wb")))
@@ -188,12 +190,11 @@ int tk_ini_save(const TK_Ini *ini, const char *path)
         return -1;
     }
     /* Only now, with the new file whole, is the old one let go. Should the
-     * new one then not take its name, it is removed. */
+     * new one then not take its name, it is kept as TK$INI.TMP: the only
+     * copy of the settings left. */
     tk_remove(path);
-    if (tk_plat_rename(tmp, path)) {
-        tk_remove(tmp);
+    if (tk_plat_rename(tmp, path))
         return -1;
-    }
     return 0;
 }
 

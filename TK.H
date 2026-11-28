@@ -149,9 +149,13 @@ void tk_show(int row, int col, int cursor);
  * small pictures such as icons. dots16 holds 16 bytes for each character
  * (25 lines), dots8 8 bytes for each (50 lines): one byte a row, the
  * leftmost dot in the top bit, character i's rows from dots16[16 * i].
+ * Either may be NULL: at that height the display's own shapes stay.
  * TK keeps a copy, and gives the shapes again whenever the screen is set
- * up again (tk_lines, tk_exec). Returns 0, or -1 if the display can't
- * (no VGA, another font, n out of range): the shapes are then off.
+ * up again (tk_lines, tk_exec). Returns 0, or -1 if they are not shown
+ * now: the display can't (no VGA, another font), n is out of range, or
+ * the screen's height has NULL (then they are kept, and shown when the
+ * screen changes to the other height; with both NULL, or the display
+ * unable, they are off).
  * While they are on, tk_text and every TK dialog draw those characters
  * as '.', so a name that holds one never looks like a picture; only
  * tk_put draws them as they are. */
@@ -202,22 +206,35 @@ typedef struct {
 } TK_App;
 extern const TK_App *tk_app;           /* the one tk_init was given */
 
-/* Take the screen: the platform set up, TK's crash handlers on, Ctrl+C
- * and Ctrl+Break made keys (not a way to stop), theme 0. The screen keeps
+/* Take the screen: the platform set up, TK's crash handlers on, theme 0.
+ * Ctrl+C becomes a key (TK_CTRL | 'C'), not a way to stop. Ctrl+Break
+ * does nothing at all: DJGPP turns it into SIGINT, which TK ignores, and
+ * the BIOS's key for it (0000h) is passed over (tested on a pretend DOS
+ * only). tk_done is also registered with atexit, once, so a program that
+ * calls exit() or returns from main without tk_done still gives the
+ * screen back. The screen keeps
  * the lines it has; at 25 or 50, the platform is told, so it puts them
  * back after a program that changes them. Returns 0 (also if TK has the
  * screen already: then nothing more is done), or -1 if the screen is
  * smaller than 80 x 25 (nothing has changed then: the program should say
  * so and end). */
 int  tk_init(const TK_App *app);
-/* Give the screen back as TK found it: the character shapes, the colours,
- * the lines, the mouse, the cursor and what DOS showed; the crash handlers
- * and Ctrl+C as they were. Safe to call twice. */
+/* Give the screen back: the character shapes, the colours, the lines,
+ * the mouse and the cursor as TK found them; on the screen, what DOS
+ * showed when tk_init took it, or, after tk_exec, what the last program
+ * left there; the crash handlers and Ctrl+C as they were. Safe to call
+ * twice, and before tk_init. */
 void tk_done(void);
 /* The main loop: until tk_quit, draw (unless keys are waiting), then wait
- * for a key and act on it (tk_handle). Returns 0. */
+ * for a key and act on it (tk_handle). Returns 0. It is exactly:
+ *     tk_paint(); tk_show(0, 0, 0);
+ *     while (tk_running()) {
+ *         tk_handle(tk_key());
+ *         if (tk_running() && !tk_pending()) { tk_paint(); tk_show(0, 0, 0); }
+ *     } */
 int  tk_run(void);
-void tk_quit(void);                    /* ends tk_run after the key being handled */
+void tk_quit(void);                    /* tk_running says 0 from now: tk_run ends after this key */
+int  tk_running(void);                 /* 1 from tk_init (and tk_run) until tk_quit */
 /* Draw everything into the cells: the bar, the desktop, the program
  * (draw), the status row and the key row. Every dialog calls it, so the
  * program shows beneath. */
@@ -248,7 +265,10 @@ void tk_menu_bar(void);                /* draws row 0: the titles of tk_app's me
  * does nothing and returns -1. Left and Right go along the bar; Up, Down,
  * Home and End along a menu (past its lines); Enter or an item's letter
  * chooses; a press and release on an item chooses it; Esc, F10, or a
- * press outside closes. */
+ * press outside closes. A menu shows at most TK_DESK_ROWS - 2 items (20
+ * at 25 lines, 45 at 50), so its box ends above the status row; items
+ * past that are not shown and can't be chosen in the menu, but their
+ * keys still work. */
 int  tk_menu_key(int k);
 
 /* ==== running another program (TKMAIN.C) ======================================== */
@@ -267,20 +287,27 @@ int  tk_exec(const char *cmd, int flags);
 /* ==== dialogs (TKDIALOG.C) ======================================================= */
 /* Each dialog runs its own small loop until it has an answer, drawing the
  * program beneath it (tk_paint). They take keys and single presses of the
- * mouse; a double press does nothing in them. Like every drawing call,
- * they are for use between tk_init and tk_done. */
+ * mouse; a double press does nothing in them, but for one place: in the
+ * file picker's list, a double press on an entry whose first press was
+ * the list's own opens it, as Enter does (TK_List). Like every drawing
+ * call, they are for use between tk_init and tk_done. */
 
 /* A message in a box with an OK button. Returns 0 for Enter (or OK), -1
- * for Esc. The text is wrapped at spaces; '\n' starts a line. */
+ * for Esc. The text is wrapped at spaces into lines of at most 52
+ * characters ('\n' starts a line); at most 12 lines are shown, and if
+ * there is more, the 12th ends with "...". The box is made wide enough
+ * for the title, up to the screen's width less 4; a title longer than
+ * that is cut, ending with "...". */
 int  tk_message(const char *title, const char *text);
 /* A question with buttons, given as "~R~un|~E~dit|Cancel" (at most 8; ~X~
  * marks a hot key). Button def is lit first, so Enter alone takes it.
- * Returns the number of the button chosen (0 the first), or -1 for Esc. */
+ * Returns the number of the button chosen (0 the first), or -1 for Esc.
+ * The text and the title have tk_message's limits. */
 int  tk_ask(const char *title, const char *text, const char *buttons, int def);
 /* A line to type, under a label. buf holds what is shown first (the first
  * character typed replaces all of it) and gets what was typed, at most
  * max - 1 characters. Returns 0 for Enter (or OK), -1 for Esc (buf then
- * holds what was typed so far). */
+ * holds what was typed so far), or -1 at once if max is below 1. */
 int  tk_input(const char *title, const char *label, char *buf, int max);
 /* A short list in a box with its top left at r, c (moved to fit; r or c
  * below 0: centred), item sel lit first. Returns the item chosen with
@@ -343,7 +370,9 @@ void tk_cwd(char *out);                            /* the current folder, TK_PAT
 int  tk_chdir(const char *path);                   /* DOS's current drive and folder: 0, or -1 */
 int  tk_is_root(const char *path);                 /* 1 for "D:\" */
 void tk_parent(const char *path, char *out);       /* "D:\A\B" to "D:\A"; a root gives itself */
-void tk_join(const char *dir, const char *name, char *out);   /* "D:\A" and "X.C" to "D:\A\X.C", cut at TK_PATH */
+/* "D:\A" and "X.C" to "D:\A\X.C". Returns 0, or -1 if it does not fit in
+ * TK_PATH (out then holds the first TK_PATH - 1 characters: not a path to use). */
+int  tk_join(const char *dir, const char *name, char *out);
 const char *tk_base_name(const char *path);        /* the part after the last \, / or : */
 FILE *tk_fopen(const char *path, const char *mode);/* C's fopen, on a TK path: NULL if it fails */
 int  tk_remove(const char *path);                  /* a file: 0, or -1 */
@@ -351,10 +380,13 @@ int  tk_rename(const char *from, const char *to);  /* 0, or -1 (also if to exist
 /* The file picker: a box listing a folder (dir; NULL or empty: the
  * current one), its folders first, ".." to go up, and at a drive's root
  * ".." for the list of drives. Enter (or a double press) on a folder goes
- * in, on a file chooses it; Esc cancels. Returns 0 with the file's path
- * in out (TK_PATH bytes), or -1. A folder that can't be read is said so
- * in a message, and the picker stays where it was. */
-int  tk_pick_file(const char *title, const char *dir, char *out);
+ * in, on a file chooses it; Esc cancels. flags: 0, or TK_DIR_HIDDEN to
+ * show hidden entries too (TK_DIR_FILES is not used: the folders are
+ * always shown). Returns 0 with the file's path in out (TK_PATH bytes), or
+ * -1. A folder that can't be read, or an entry whose path would be longer
+ * than TK_PATH - 1, is said so in a message, and the picker stays where
+ * it was. */
+int  tk_pick_file(const char *title, const char *dir, char *out, int flags);
 
 /* ==== settings: .ini files (TKINI.C) ============================================== */
 /* An .ini file read into memory, every line kept as it was: "key = value"
@@ -381,8 +413,10 @@ const char *tk_ini_get(const TK_Ini *ini, const char *section, const char *key);
 void tk_ini_set(TK_Ini *ini, const char *section, const char *key, const char *value);
 /* Writes the file, with CR LF line ends: first under a temporary name
  * beside it (TK$INI.TMP), which takes the file's name only once it is
- * whole. Returns 0, or -1 if it can't be written (the file is then as it
- * was, unless only the last step, the rename, failed: then it is gone). */
+ * whole. Returns 0, or -1 if it can't be written: the file is then as it
+ * was; or, if only the last step, the rename, failed, the file is gone
+ * and the new settings are in TK$INI.TMP beside it. Also -1, with nothing
+ * written, if the temporary file's path would not fit in TK_PATH. */
 int  tk_ini_save(const TK_Ini *ini, const char *path);
 void tk_ini_free(TK_Ini *ini);
 

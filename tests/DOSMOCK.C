@@ -87,6 +87,9 @@ unsigned short _dos_ds;
 unsigned long __tb = 0x10000;
 int _crt0_startup_flags;
 
+/* The driver's count of hides: 0 shows the pointer; function 2 takes one
+ * off, function 1 adds one back, up to 0. */
+static int m_pointer = -1;
 static int m_rows = 25, m_cols = 80, m_mode = 3, m_points = 16, m_vga = 1, m_mouse = 1, m_ctrl_c = 1;
 static unsigned short keyq[32];
 static int khead, ktail;
@@ -169,11 +172,15 @@ int __dpmi_int(int vec, __dpmi_regs *r)
     } else if (vec == 0x33) {
         int ax = r->x.ax;
         if (ax == 0)
-            r->x.ax = m_mouse ? 0xFFFF : 0;
-        else if (ax == 1)
+            { r->x.ax = m_mouse ? 0xFFFF : 0; m_pointer = -1; }   /* a reset hides the pointer */
+        else if (ax == 1) {
             note("mouse+");
-        else if (ax == 2)
+            if (m_pointer < 0)
+                m_pointer++;
+        } else if (ax == 2) {
             note("mouse-");
+            m_pointer--;
+        }
         else if (ax == 3)
             r->x.bx = r->x.cx = r->x.dx = 0;
         else if (ax == 0x11)
@@ -283,6 +290,28 @@ static void test_platform(void)
         close(out);
     }
     CHECK(khead == 1, "TK_EXEC_PAUSE waits for a key after the program");
+    {
+        char said[200];
+        FILE *f;
+        int out = dup(1), fd = open("dosmock.out", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        size_t n;
+        clear_log();
+        fflush(stdout);
+        dup2(fd, 1);
+        tk_plat_run("COMMAND.COM", TK_EXEC_SHELL);
+        fflush(stdout);
+        dup2(out, 1);
+        close(fd);
+        close(out);
+        f = fopen("dosmock.out", "rb");
+        n = f ? fread(said, 1, sizeof said - 1, f) : 0;
+        said[n] = 0;
+        if (f)
+            fclose(f);
+        remove("dosmock.out");
+        CHECK(strstr(said, "Type EXIT to come back.") != NULL && at("crit-", 0) < at("run", 0),
+              "TK_EXEC_SHELL: \"Type EXIT to come back.\" is written before the prompt runs");
+    }
 
     clear_log();
     tk_plat_palette(rgb);
@@ -292,6 +321,7 @@ static void test_platform(void)
     CHECK(at("crit-", 0) >= 0 && at("ctrlc1", 0) > 0 && at("dac", 0) >= 0 && at("blink1", 0) >= 0 && at("screen", 0) >= 0,
           "giving the screen back: DOS's handler, Ctrl+C, colours, blinking and screen");
     CHECK(at("shape", 0) >= 0 && at("mode", 0) >= 0 && m_rows == 25, "...the shapes, and DOS's 25 lines");
+    CHECK(m_pointer < 0, "...and the mouse pointer hidden, as the driver counts");
     clear_log();
     tk_plat_done();
     CHECK(at("crit-", 0) < 0, "...and DOS's handler is put back only once");
@@ -317,6 +347,10 @@ static void test_keys(void)
     }
     khead = ktail = 0;
     CHECK(!tk_plat_pending(), "no key waiting: tk_plat_pending says 0");
+    key_in(0x0000);                    /* what the BIOS puts in its buffer for Ctrl+Break */
+    CHECK(!tk_plat_pending(), "Ctrl+Break (0000h from the BIOS): not a key TK gives, so not pending");
+    key_in(0x1E61);
+    CHECK(tk_plat_key() == 'a' && khead == 2, "...and tk_plat_key passes over it to the next key");
     tk_plat_done();
 }
 
@@ -368,8 +402,8 @@ static void test_through_tk(void)
     got[n > 0 ? n : 0] = 0;
     waitpid(pid, &st, 0);
     CHECK(WIFSIGNALED(st) && WTERMSIG(st) == SIGSEGV && strstr(got, "shape") && strstr(got, "dac") && strstr(got, "crit-")
-          && strstr(got, "ctrlc1") && strstr(got, "screen"),
-          "a crash: shapes, colours, the handler, Ctrl+C and DOS's screen put back, then the program ends by its signal");
+          && strstr(got, "ctrlc1") && strstr(got, "screen") && strstr(got, "mouse-"),
+          "a crash: shapes, colours, the pointer, the handler, Ctrl+C and DOS's screen put back, then the program ends by its signal");
 }
 
 int main(void)

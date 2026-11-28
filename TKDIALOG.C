@@ -26,12 +26,20 @@
 
 /* ---- the parts -------------------------------------------------------------------- */
 
+/* The title, in the top edge: cut, ending with "...", if it is longer
+ * than w - 4. */
 void tk_frame(int r, int c, int h, int w, const char *title)
 {
-    char t[80];
+    char t[200];
+    int max = w - 4 < (int)sizeof t - 3 ? w - 4 : (int)sizeof t - 3;
     tk_box(r, c, h, w, tk_attr[TK_A_DIALOGFRAME], 1);
     tk_fill(r + 1, c + 1, h - 2, w - 2, ' ', tk_attr[TK_A_DIALOG]);
-    snprintf(t, sizeof t, " %.60s ", title);
+    if (max < 4)
+        t[0] = 0;
+    else if ((int)strlen(title) > max)
+        snprintf(t, sizeof t, " %.*s... ", max - 3, title);
+    else
+        snprintf(t, sizeof t, " %s ", title);
     tk_text(r, c + (w - (int)strlen(t)) / 2, t, tk_attr[TK_A_DIALOGFRAME], -1);
     tk_shadow(r, c, h, w);
 }
@@ -54,7 +62,8 @@ int tk_button(int r, int c, const char *label, int focus)
 }
 
 /* Words wrapped into lines of at most w characters; '\n' starts a line.
- * Returns how many lines. */
+ * Returns how many lines. If the text needs more than max, the last line
+ * ends with "...". */
 static int wrap(const char *s, int w, char lines[][72], int max)
 {
     int n = 0;
@@ -73,6 +82,12 @@ static int wrap(const char *s, int w, char lines[][72], int max)
         s += len;
         if (*s == ' ' || *s == '\n')
             s++;
+    }
+    if (*s && n == max) {              /* more than fits: say so */
+        char *last = lines[n - 1];
+        if ((int)strlen(last) > w - 3)
+            last[w - 3] = 0;
+        strcat(last, "...");
     }
     return n;
 }
@@ -173,6 +188,10 @@ static int box_run(const char *title, const char *msg, const char *const *button
         bw += tk_hotlen(buttons[i]) + 4 + (i ? 2 : 0);
     if (bw + 4 > w)
         w = bw + 4;
+    if ((int)strlen(title) + 6 > w)    /* the title, up to the screen's width less 4 */
+        w = (int)strlen(title) + 6;
+    if (w > tk_cols - 4)
+        w = tk_cols - 4;
     h = n + 6;
     r = (tk_rows - h) / 2;
     c = (tk_cols - w) / 2;
@@ -242,6 +261,8 @@ int tk_input(const char *title, const char *label, char *buf, int max)
     int w = tk_cols - 16 > 64 ? 64 : tk_cols - 16, h = 8, r = (tk_rows - h) / 2, c = (tk_cols - w) / 2, k, x;
     int okx = c + w / 2 - 11, cax = c + w / 2 + 1;
     TK_Field f;
+    if (max < 1)
+        return -1;
     memset(&f, 0, sizeof f);
     f.buf = buf;
     f.max = max;
