@@ -17,6 +17,7 @@
 #include <ctype.h>
 #include <dir.h>
 #include <dpmi.h>
+#include <fcntl.h>                     /* _use_lfn */
 #include <go32.h>
 #include <io.h>
 #include <limits.h>
