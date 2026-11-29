@@ -427,6 +427,7 @@ int tk_plat_set_size(int cols, int rows)
 
 char t_root[TK_PATH];
 char t_dir_fail[TK_PATH];
+int t_dir_reads, t_file_opens, t_chdirs;   /* calls counted: folders read, files opened, chdirs */
 
 int t_host(const char *p, char *out, size_t size)
 {
@@ -464,6 +465,7 @@ int tk_plat_dir(const char *dir, int (*each)(const TK_Entry *e, void *ctx), void
     char path[TK_PATH + 64], full[2 * TK_PATH + 64];
     DIR *d;
     struct dirent *de;
+    t_dir_reads++;
     if (t_dir_fail[0] && tk_eq_nocase(dir, t_dir_fail))
         return -1;
     if (t_host(dir, path, sizeof path) || !(d = opendir(path)))
@@ -524,6 +526,7 @@ char t_chdir_last[TK_PATH];
 int tk_plat_chdir(const char *path)
 {
     char p[TK_PATH + 64];
+    t_chdirs++;
     snprintf(t_chdir_last, sizeof t_chdir_last, "%s", path);
     if (t_host(path, p, sizeof p) || chdir(p))
         return -1;
@@ -533,6 +536,7 @@ int tk_plat_chdir(const char *path)
 FILE *tk_plat_fopen(const char *path, const char *mode)
 {
     char p[TK_PATH + 64];
+    t_file_opens++;
     return t_host(path, p, sizeof p) ? NULL : fopen(p, mode);
 }
 
