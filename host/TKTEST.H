@@ -68,6 +68,7 @@ extern unsigned char t_shape_codes[64], t_shape_dots[64 * 16];
  * only DOS's own); t_lines_calls counts tk_plat_set_size; t_size_fail: the
  * next change fails, leaving DOS's size, as on DOS. */
 extern int t_lines_ok, t_lines_calls, t_size_fail;
+extern int t_given;                    /* tk_plat_give has given the display to the program */
 /* When set, hears one letter for each thing put back: S for the shapes,
  * P for the colours, D for the screen. A test that crashes the program in
  * a child process reads, through a pipe, what was put back, and in what

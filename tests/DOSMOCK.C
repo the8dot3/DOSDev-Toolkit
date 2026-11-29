@@ -105,12 +105,22 @@ static void (*during_run)(void);       /* what a program "does" while it runs */
 
 int ScreenRows(void) { return m_rows; }
 int ScreenCols(void) { return m_cols; }
-void ScreenUpdate(const void *v) { (void)v; note("screen"); }
+/* DOS's text, as kept and put back: each cell of row r holds 'A' + r % 26,
+ * so a test can see which rows were put back. */
+static unsigned short put_back[132 * 60];
+static int m_crow;                     /* the cursor's row */
+void ScreenUpdate(const void *v) { memcpy(put_back, v, (size_t)m_rows * m_cols * 2); note("screen"); }
 void ScreenUpdateLine(const void *v, int r) { (void)v; (void)r; }
-void ScreenRetrieve(void *v) { memset(v, 0, (size_t)m_rows * m_cols * 2); }
+void ScreenRetrieve(void *v)
+{
+    unsigned short *c = v;
+    int i;
+    for (i = 0; i < m_rows * m_cols; i++)
+        c[i] = (unsigned short)(0x0700 | ('A' + (i / m_cols) % 26));
+}
 void ScreenSetCursor(int r, int c) { (void)r; (void)c; }
-void ScreenGetCursor(int *r, int *c) { *r = *c = 0; }
-void ScreenClear(void) { note("screen"); }
+void ScreenGetCursor(int *r, int *c) { *r = m_crow; *c = 0; }
+void ScreenClear(void) { note("clear"); }
 unsigned char inportb(unsigned short port) { (void)port; return 0; }
 void outportb(unsigned short port, unsigned char data) { (void)port; (void)data; }
 void outportw(unsigned short port, unsigned short data) { (void)port; (void)data; }
@@ -296,6 +306,7 @@ static void fresh(void)
     m_vesa = m_vesa_fail = m_buttons = yield_key = 0;
     m_vesa_bios = 1;
     m_scan = 2;
+    m_crow = 0;
     khead = ktail = 0;
     during_run = NULL;
     clear_log();
@@ -398,7 +409,7 @@ static void test_platform(void)
     CHECK(at("crit-", 0) >= 0 && at("ctrlc1", 0) > 0 && at("dac", 0) >= 0 && at("blink1", 0) >= 0 && at("screen", 0) >= 0,
           "giving the screen back: DOS's handler, Ctrl+C, colours, blinking and screen");
     CHECK(at("shape", 0) >= 0 && at("mode", 0) >= 0 && m_rows == 25, "...the shapes, and DOS's 25 lines");
-    CHECK(m_pointer < 0, "...and the mouse pointer hidden, as the driver counts");
+    CHECK(m_pointer == -1, "...and the driver's pointer hidden once, as the reset left it");
     clear_log();
     tk_plat_done();
     CHECK(at("crit-", 0) < 0, "...and DOS's handler is put back only once");
@@ -511,6 +522,118 @@ static void test_pointer(void)
     CHECK(count("mouse+") == 0, "the driver's own pointer was never shown");
 }
 
+
+static int pointer_in_child;
+static void child_sees_pointer(void) { pointer_in_child = m_pointer; }
+static void child_50_cursor_40(void) { m_rows = 50; m_points = 8; m_crow = 40; }
+static void child_graphics(void) { m_mode = 0x13; }
+
+/* The review of 0.2: DOS in a VESA text mode, the driver's pointer
+ * count, a child that leaves another size, a refused change from VESA,
+ * giving the screen to the program. */
+static void test_review(void)
+{
+    char got[4096];
+    int fd[2], n = 0, k, st = 0, give;
+    pid_t pid;
+    puts("TKDOS.C: the review of 0.2");
+    fresh();
+    m_vesa = 0x109;
+    m_mode = 0x6A;
+    m_cols = 132;
+    tk_plat_init();
+    clear_log();
+    tk_plat_done();
+    CHECK(at("screen", 0) >= 0 && at("clear", 0) < 0, "DOS in a VESA text mode (132 x 25): its text is put back, not cleared");
+    fresh();
+    m_vesa = 0x109;
+    m_mode = 0x6A;
+    m_cols = 132;
+    tk_plat_init();
+    m_vesa_fail = 1;
+    clear_log();
+    CHECK(tk_plat_set_size(80, 60) == -1 && m_mode == 3 && tk_plat_rows() == 25 && tk_plat_cols() == 80,
+          "...a change refused, and DOS's own VESA mode refused too: text mode 3, never the mode byte's 6Ah");
+    m_vesa_fail = 0;
+    tk_plat_done();
+
+    fresh();
+    tk_init(NULL);
+    CHECK(m_pointer == -1, "the driver's pointer: hidden once, by the reset, as TK found it");
+    during_run = child_sees_pointer;
+    tk_exec("PROG.EXE", 0);
+    CHECK(pointer_in_child == -1 && m_pointer == -1, "...not hidden twice while a program runs, nor after");
+    tk_done();
+    CHECK(m_pointer == -1, "...nor after tk_done");
+
+    fresh();
+    tk_init(NULL);
+    during_run = child_50_cursor_40;
+    tk_exec("PROG.EXE", 0);
+    clear_log();
+    tk_done();
+    CHECK(at("screen", 0) >= 0 && at("clear", 0) < 0 && (put_back[0] & 0xFF) == 'A' + 16 && (put_back[24 * 80] & 0xFF) == 'A' + 40 % 26,
+          "a program that left 50 lines: its last 25, down to its cursor's row, shown at DOS's 25");
+    fresh();
+    tk_init(NULL);
+    during_run = child_graphics;
+    tk_exec("GAME.EXE", 0);
+    clear_log();
+    tk_done();
+    CHECK(at("clear", 0) >= 0 && at("screen", 0) < 0, "...one that left a graphics mode: a clean screen");
+
+    /* giving the screen to the program */
+    fresh();
+    tk_init(NULL);
+    tk_shapes(codes, 2, dots, dots);
+    tk_set_size(132, 60);
+    clear_log();
+    tk_screen_give();
+    give = 0;
+    CHECK(at("mode", 0) >= 0 && m_mode == 3 && m_rows == 25 && m_cols == 80 && at("crit-", 0) < 0 && m_pointer == -1,
+          "tk_screen_give: DOS's text mode and size; TK's critical-error handler stays; the driver's pointer still hidden");
+    m_mode = 0x13;                     /* the program shows a picture */
+    clear_log();
+    tk_screen_take();
+    CHECK(at("mode", 0) >= 0 && at("vesa", at("mode", 0)) > 0 && at("mreset", 0) > 0 && tk_rows == 60 && tk_cols == 132
+          && at("crit+", 0) < 0, "tk_screen_take: from mode 13h, DOS's mode, then the program's 132 x 60, the mouse again");
+    tk_done();
+    (void)give;
+
+    if (pipe(fd))
+        return;
+    fflush(stdout);
+    pid = fork();
+    if (pid == 0) {
+        struct rlimit no = { 0, 0 };
+        setrlimit(RLIMIT_CORE, &no);
+        close(fd[0]);
+        fresh();
+        tk_init(NULL);
+        tk_set_size(132, 60);
+        tk_screen_give();
+        m_mode = 0x13;
+        log_fd = fd[1];
+        raise(SIGSEGV);
+        _exit(8);
+    }
+    close(fd[1]);
+    while ((k = (int)read(fd[0], got + n, sizeof got - 1 - n)) > 0)
+        n += k;
+    close(fd[0]);
+    got[n] = 0;
+    waitpid(pid, &st, 0);
+    CHECK(WIFSIGNALED(st) && strstr(got, "mode") && strstr(got, "crit-"),
+          "a crash while the program has the screen in mode 13h: DOS's text mode set again, the handler back");
+    fresh();
+    tk_init(NULL);
+    tk_screen_give();
+    m_mode = 0x13;
+    clear_log();
+    tk_done();
+    CHECK(at("mode", 0) >= 0 && m_mode == 3, "...and tk_done then, the same");
+}
+
 static void test_keys(void)
 {
     static const struct { unsigned short bios; int key; const char *what; } v[] = {
@@ -537,6 +660,10 @@ static void test_keys(void)
     khead = ktail = 0;
     key_in(0x0000);                    /* what the BIOS puts in its buffer for Ctrl+Break */
     CHECK(!tk_plat_pending(), "Ctrl+Break (0000h from the BIOS): not a key TK gives, so not pending");
+    key_in(0x011B);
+    CHECK(tk_plat_peek() == TK_ESC && tk_plat_pending(), "...with Esc behind it: peek and pending see the Esc");
+    khead = 0;
+    ktail = 1;
     key_in(0x1E61);
     CHECK(tk_plat_key() == 'a' && khead == 2, "...and tk_plat_key passes over it to the next key");
     tk_plat_done();
@@ -590,8 +717,8 @@ static void test_through_tk(void)
     got[n > 0 ? n : 0] = 0;
     waitpid(pid, &st, 0);
     CHECK(WIFSIGNALED(st) && WTERMSIG(st) == SIGSEGV && strstr(got, "shape") && strstr(got, "dac") && strstr(got, "crit-")
-          && strstr(got, "ctrlc1") && strstr(got, "screen") && strstr(got, "mouse-"),
-          "a crash: shapes, colours, the pointer, the handler, Ctrl+C and DOS's screen put back, then the program ends by its signal");
+          && strstr(got, "ctrlc1") && strstr(got, "screen") && !strstr(got, "mouse+"),
+          "a crash: shapes, colours, the handler, Ctrl+C and DOS's screen put back (the driver's pointer never shown), then the program ends by its signal");
 }
 
 int main(void)
@@ -603,6 +730,7 @@ int main(void)
     test_keys();
     test_sizes();
     test_pointer();
+    test_review();
     test_through_tk();
     printf("\nTKDOS.C: %d passed, %d failed\n", passes, fails);
     return fails != 0;

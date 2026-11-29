@@ -205,7 +205,8 @@ int tk_pick_file(const char *title, const char *dir, char *out, int flags)
     Picker p;
     TK_List l;
     char path[TK_PATH], root[4];
-    int w = tk_cols - 12 > 66 ? 66 : tk_cols - 12, h = tk_rows - 4, r = 2, c = (tk_cols - w) / 2, k, i;
+    /* rows 2 to tk_rows - 4, so its shadow ends above the status row, as the manual's */
+    int w = tk_cols - 12 > 66 ? 66 : tk_cols - 12, h = tk_rows - 5, r = 2, c = (tk_cols - w) / 2, k, i;
     int bx = c + w / 2 - 11, act;
     memset(&p, 0, sizeof p);
     memset(&l, 0, sizeof l);

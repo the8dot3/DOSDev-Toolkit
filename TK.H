@@ -131,7 +131,7 @@ void tk_shadow(int r, int c, int h, int w);         /* dims the cells right of a
 void tk_window(int r, int c, int h, int w, const char *title, int focus);
 /* A text in the same window's bottom edge, centred, in TK_A_TITLE, as the
  * title is in the top edge: draw it after tk_window. A text longer than
- * w - 4 is cut. */
+ * w - 6 is cut. */
 void tk_window_foot(int r, int c, int h, int w, const char *text);
 /* Show the cells on the screen, and the cursor at row, col: cursor 0
  * hidden, 1 a line, 2 a block. Only what changed is written. The mouse
@@ -164,11 +164,12 @@ void tk_show(int row, int col, int cursor);
  * leftmost dot in the top bit, character i's rows from dots16[16 * i].
  * Either may be NULL: at that height the display's own shapes stay.
  * TK keeps a copy, and gives the shapes again whenever the screen is set
- * up again (tk_lines, tk_exec). Returns 0, or -1 if they are not shown
- * now: the display can't (no VGA, another font), n is out of range, or
- * the screen's height has NULL (then they are kept, and shown when the
- * screen changes to the other height; with both NULL, or the display
- * unable, they are off).
+ * up again (a new size, tk_exec, tk_screen_take), where the display can
+ * take them. Returns 0, or -1 if they are not shown now: the display
+ * can't at this size (no VGA, a VESA text mode, another font) or the
+ * screen's height has NULL; they are kept all the same, and shown at a
+ * size that allows them. With n out of range, or both NULL, nothing is
+ * kept: -1, and the shapes are off.
  * While they are on, tk_text and every TK dialog draw those characters
  * as '.', so a name that holds one never looks like a picture; only
  * tk_put draws them as they are. */
@@ -225,9 +226,9 @@ extern const TK_App *tk_app;           /* the one tk_init was given */
  * the BIOS's key for it (0000h) is passed over (tested on a pretend DOS
  * only). tk_done is also registered with atexit, once, so a program that
  * calls exit() or returns from main without tk_done still gives the
- * screen back. The screen keeps
- * the lines it has; at 25 or 50, the platform is told, so it puts them
- * back after a program that changes them. Returns 0 (also if TK has the
+ * screen back. The screen keeps the size it has, and the platform keeps
+ * DOS's own, to put it back after another program and at the end.
+ * Returns 0 (also if TK has the
  * screen already: then nothing more is done), or -1 if the screen is
  * smaller than 80 x 25 (nothing has changed then: the program should say
  * so and end). */
@@ -235,7 +236,9 @@ int  tk_init(const TK_App *app);
 /* Give the screen back: the character shapes, the colours, the lines,
  * the mouse and the cursor as TK found them; on the screen, what DOS
  * showed when tk_init took it, or, after tk_exec, what the last program
- * left there; the crash handlers and Ctrl+C as they were. Safe to call
+ * left there (as much of it as fits, if it left another size; a clean
+ * screen after a graphics mode); the crash handlers and Ctrl+C as they
+ * were. The program's character shapes are forgotten. Safe to call
  * twice, and before tk_init. */
 void tk_done(void);
 /* The main loop: until tk_quit, draw (unless keys are waiting), then wait
@@ -281,7 +284,8 @@ void tk_status(const char *left, const char *right);
 /* The status row from parts: parts[0] to parts[n - 1] from column 1, two
  * spaces apart, most important first, and right as tk_status puts it.
  * When they do not all fit, the last parts are dropped, whole, until the
- * rest do; a first part longer than the room is cut. */
+ * rest do; a first part longer than the room is cut. An empty or NULL
+ * part is passed over; right may be NULL (none). */
 void tk_status_parts(const char *const *parts, int n, const char *right);
 /* ==== screen sizes (TKMAIN.C) ===================================================== */
 /* A text screen's size, in characters, and how the display makes it
@@ -306,9 +310,33 @@ int  tk_set_size(int cols, int rows);
  * for Esc, or if the change failed (a message then says so). In a menu:
  *     { "Screen ~s~ize...", "", 0, CMD_SIZE }   and   tk_pick_size();   */
 int  tk_pick_size(void);
-/* 25 or 50 lines, as in 0.1: tk_set_size(tk_cols, lines). Returns how many
- * lines the screen has now. */
+/* 25 or 50 lines (or 43, 60), keeping the columns: tk_set_size(tk_cols,
+ * lines). At 80 columns it is 0.1's tk_lines; at 132 it gives 132 x 50.
+ * Returns how many lines the screen has now. */
 int  tk_lines(int lines);
+
+/* ==== the display for the program itself (TKMAIN.C) =============================== */
+/* For a program that shows something TK can't, such as a picture in a
+ * graphics mode. tk_screen_give leaves the display as tk_exec leaves it
+ * for another program: the VGA's own shapes, DOS's own text mode, size,
+ * font, colours and cursor, and DOS's text. The program may then set any
+ * video mode it likes. Until tk_screen_take, TK shows nothing and draws
+ * no pointer (tk_show and the dialogs draw only into tk_cells), but
+ * tk_key, tk_peek and tk_pending still work: keys come as usual, and a
+ * mouse event's row and col are in the cells of the size TK had. TK's
+ * critical-error handler, crash handlers and Ctrl+C stay; if the program
+ * crashes or ends meanwhile, DOS's text mode is set again, whatever mode
+ * the program left. tk_screen_take takes the display back from whatever
+ * mode it is in: DOS's mode, then the program's size, colours, shapes
+ * and mouse again, and everything drawn (tk_paint, tk_show).
+ *     tk_screen_give();
+ *     set_mode_13h();                   (the program's own code)
+ *     draw_picture();
+ *     tk_key();                         (until a key)
+ *     tk_screen_take();
+ *     (nothing more: the program's screen is back)                       */
+void tk_screen_give(void);
+void tk_screen_take(void);
 
 /* ==== the menu bar (TKMENU.C) ===================================================== */
 /* tk_paint and tk_handle use these two; a program with a loop of its own
@@ -374,6 +402,9 @@ int  tk_pick(const char *title, const char *const *items, int n, int sel, int r,
  * Shows the contents (the first paragraph, then the topics), or the topic
  * called topic when topic isn't NULL, until Esc. */
 void tk_manual(const char *const *lines, const char *topic);
+
+/* (A question's buttons go on one row, or more when the box can't hold
+ * them on one: at most 8, each on the box's width.) */
 
 /* The parts the dialogs are made of, for a program's own dialogs (TOUR.md
  * has one with two lines to type). */
@@ -511,7 +542,7 @@ long tk_plat_ms(void);                 /* a clock in milliseconds (DOS: in 55 ms
  * NULL puts back the colours the platform found. */
 void tk_plat_palette(const unsigned char rgb[48]);
 /* n characters (their codes in codes) get new shapes, height bytes each
- * (16, or 8 at 50 lines). The shapes they had are kept the first time, to
+ * (16, or 8 above 30 rows). The shapes they had are kept the first time, to
  * be put back. 0, or -1 if the display can't. */
 int  tk_plat_shapes(const unsigned char *codes, const unsigned char *dots, int n, int height);
 void tk_plat_shapes_done(void);        /* the kept shapes back; nothing if none. Safe twice */
@@ -534,9 +565,14 @@ int  tk_plat_rename(const char *from, const char *to);
  * (as tk_exec says; TK puts its shapes back itself). The exit status, or
  * -1. */
 int  tk_plat_run(const char *cmd, int flags);
+/* The display to the program, as tk_plat_run gives it to another but
+ * keeping TK's critical-error handler; and back, from whatever mode. */
+void tk_plat_give(void);
+void tk_plat_take(void);
 
 /* ==== inside TK: for TK's own files, not for programs ============================== */
 void tk_screen_done(void);             /* TKSCREEN.C: the display's shapes and the colours TK found back */
 void tk_cells_free(void);              /* TKSCREEN.C: the cells let go, when TK gives up the screen */
+extern int tk_given;                   /* TKSCREEN.C: between tk_screen_give and tk_screen_take */
 
 #endif

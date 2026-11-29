@@ -155,6 +155,7 @@ void t_reset(void)
     t_run_hook = NULL;
     t_rename_fail = 0;
     t_size_fail = 0;
+    t_given = 0;
     t_rows = 25;
     t_cols = 80;
     t_ms += 1000;
@@ -253,7 +254,12 @@ int tk_plat_pending(void) { return t_batch && t_kpos < t_nkeys; }
  * a mouse event is not a key it can see. */
 int tk_plat_peek(void)
 {
-    int i = t_kpos;
+    int i;
+    while (t_kpos < t_nkeys && keyq[t_kpos] == T_MOVE && t_batch) {   /* as TKDOS.C: the pointer follows */
+        tk_pointer(keyq[t_kpos + 1], keyq[t_kpos + 2]);
+        t_kpos += 3;
+    }
+    i = t_kpos;
     if (!t_batch)
         return TK_NONE;
     while (i < t_nkeys && (keyq[i] == T_SNAP || keyq[i] == T_WAIT || keyq[i] == T_MOVE))
@@ -547,6 +553,25 @@ int tk_plat_rename(const char *from, const char *to)
 T_Run t_runs[16];
 int t_nruns, t_run_status;
 void (*t_run_hook)(const char *cmd);
+
+/* As TKDOS.C: the display to the program at DOS's own size, and back at
+ * the program's own, whatever was left. */
+int t_given;
+
+void tk_plat_give(void)
+{
+    t_shapes_live = 0;
+    t_rows = dos_rows;
+    t_cols = dos_cols;
+    t_given = 1;
+}
+
+void tk_plat_take(void)
+{
+    t_given = 0;
+    t_rows = own_rows ? own_rows : dos_rows;
+    t_cols = own_cols ? own_cols : dos_cols;
+}
 
 int tk_plat_run(const char *cmd, int flags)
 {

@@ -171,18 +171,24 @@ void tk_status(const char *left, const char *right)
 void tk_status_parts(const char *const *parts, int n, const char *right)
 {
     char s[512];
-    int room = tk_cols - 2, rw = (int)strlen(right), keep, i, len;
+    int room = tk_cols - 2, rw, keep, i, len;
+    if (!right)
+        right = "";
+    rw = (int)strlen(right);
     if (rw)
         room = tk_cols - 1 - rw - 2;   /* as tk_status leaves for the left text */
     for (keep = n; keep > 1; keep--) {  /* the last dropped until the rest fit */
+        int shown = 0;
         for (i = 0, len = 0; i < keep; i++)
-            len += (int)strlen(parts[i]) + (i ? 2 : 0);
+            if (parts[i] && parts[i][0])
+                len += (int)strlen(parts[i]) + (shown++ ? 2 : 0);
         if (len <= room)
             break;
     }
     s[0] = 0;
-    for (i = 0; i < keep; i++)
-        snprintf(s + strlen(s), sizeof s - strlen(s), "%s%s", i ? "  " : "", parts[i]);
+    for (i = 0; i < keep; i++)          /* an empty or NULL part is passed over */
+        if (parts[i] && parts[i][0])
+            snprintf(s + strlen(s), sizeof s - strlen(s), "%s%s", s[0] ? "  " : "", parts[i]);
     tk_status(s, right);
 }
 
@@ -330,9 +336,35 @@ int tk_sizes(TK_Size *out, int max)
  * at the old size). */
 int tk_set_size(int cols, int rows)
 {
-    int r = tk_plat_set_size(cols, rows);
+    TK_Size v[TK_MAX_SIZES];
+    int n = tk_sizes(v, TK_MAX_SIZES), i, r;
+    for (i = 0; i < n && !(v[i].cols == cols && v[i].rows == rows); i++)
+        ;
+    if (i == n)
+        return -1;                     /* not offered: nothing changes, not even the pointer */
+    r = tk_plat_set_size(cols, rows);
     tk_screen_again();
     return r == 0 && tk_rows == rows && tk_cols == cols ? 0 : -1;
+}
+
+void tk_screen_give(void)
+{
+    if (!taken || tk_given)
+        return;
+    tk_plat_shapes_done();
+    tk_plat_give();
+    tk_given = 1;
+}
+
+void tk_screen_take(void)
+{
+    if (!taken || !tk_given)
+        return;
+    tk_plat_take();
+    tk_given = 0;
+    tk_screen_again();
+    tk_paint();
+    tk_show(0, 0, 0);
 }
 
 int tk_lines(int lines)

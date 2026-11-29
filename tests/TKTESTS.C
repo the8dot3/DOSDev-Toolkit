@@ -1957,62 +1957,78 @@ static int box_at(int r, const char *text, int dbl, int *left, int *right, int *
     return b < t_rows && t_char(b, *right) == br;
 }
 
-/* Every part of TK drawn at one size: each whole, inside the screen, the
- * dialogs centred across (and the message boxes up and down too). */
+/* Every part of TK drawn at one size, with the heaviest content each
+ * takes (12 lines of 52 characters, four buttons, 100 items, long
+ * names): each whole, inside the screen, the dialogs centred across (and
+ * the message boxes up and down too), and nothing of the picker's or the
+ * manual's over the status row. */
 static int lay_out(int cols, int rows)
 {
-    static const char *const items[] = { "Apple", "Banana", "Cherry" };
-    char what[80], b[20] = "x", out[TK_PATH];
-    int l, r, bot, row, bad = 0;
+    static const char *items[100];
+    static char names[100][20];
+    char what[80], b[20] = "x", out[TK_PATH], msg[800];
+    int l, r, bot, row, bad = 0, i;
     fresh();
     t_cols = cols;
     t_rows = rows;
     tk_init(&app);
 #define LAYOUT_CHECK(cond, part) do { if (!(cond)) { bad++; snprintf(what, sizeof what, "%s at %dx%d", part, cols, rows); \
         printf("        not laid out right: %s\n", what); } } while (0)
+    msg[0] = 0;
+    for (i = 0; i < 12; i++)
+        snprintf(msg + strlen(msg), sizeof msg - strlen(msg), "%sabcdefghij abcdefghij abcdefghij abcdefghij abcdefghi",
+                 i ? "\n" : "");
     t_keys("<Snap>\n");
-    tk_message("Message", "A message, in the middle.");
+    tk_message("Message", msg);
     t_use_snap();
     row = t_find(" Message ");
-    LAYOUT_CHECK(box_at(row, " Message ", 1, &l, &r, &bot) && abs(l - (cols - 1 - r)) <= 1 && abs(row - (rows - 1 - bot)) <= 1,
-                 "a message");
+    LAYOUT_CHECK(box_at(row, " Message ", 1, &l, &r, &bot) && abs(l - (cols - 1 - r)) <= 1 && abs(row - (rows - 1 - bot)) <= 1
+                 && t_has(bot - 2, "OK"), "a message of 12 full lines");
     t_keys("<Snap>\n");
-    tk_ask("Question", "Which?", "~O~ne|~T~wo|Cancel", 0);
+    tk_ask("Question", "Which?", "~O~ne|~T~wo|T~h~ree|Cancel", 0);
     t_use_snap();
     row = t_find(" Question ");
-    LAYOUT_CHECK(box_at(row, " Question ", 1, &l, &r, &bot) && abs(l - (cols - 1 - r)) <= 1, "a question");
+    LAYOUT_CHECK(box_at(row, " Question ", 1, &l, &r, &bot) && abs(l - (cols - 1 - r)) <= 1 && t_col(bot - 2, "Cancel") < r
+                 && t_col(bot - 2, "One") > l, "a question with four buttons");
     t_keys("<Snap>\n");
     tk_input("Input", "Type:", b, sizeof b);
     t_use_snap();
     row = t_find(" Input ");
-    LAYOUT_CHECK(box_at(row, " Input ", 1, &l, &r, &bot) && abs(l - (cols - 1 - r)) <= 2, "a line to type");
+    LAYOUT_CHECK(box_at(row, " Input ", 1, &l, &r, &bot) && abs(l - (cols - 1 - r)) <= 1, "a line to type");
+    for (i = 0; i < 100; i++) {
+        snprintf(names[i], sizeof names[i], "Item %d", i);
+        items[i] = names[i];
+    }
     t_keys("<Snap>\n");
-    tk_pick("Pick", items, 3, 0, -1, -1);
+    tk_pick("Pick", items, 100, 50, -1, -1);
     t_use_snap();
     row = t_find(" Pick ");
-    LAYOUT_CHECK(box_at(row, " Pick ", 1, &l, &r, &bot) && abs(l - (cols - 1 - r)) <= 2, "a short list");
+    LAYOUT_CHECK(box_at(row, " Pick ", 1, &l, &r, &bot) && abs(l - (cols - 1 - r)) <= 1 && bot + 1 < rows - 2 && t_find("Item 50") > 0,
+                 "a list of 100, its lit item shown, above the status row");
     t_keys("<Snap><Esc>");
-    tk_pick_file("Files", "D:\\PROJ", out, 0);
+    tk_pick_file("Files", "D:\\LONG", out, 0);
     t_use_snap();
     row = t_find(" Files ");
-    LAYOUT_CHECK(box_at(row, " Files ", 1, &l, &r, &bot) && abs(l - (cols - 1 - r)) <= 1 && bot < rows - 2 && t_has(bot - 2, "Cancel"),
-                 "the file picker");
+    LAYOUT_CHECK(box_at(row, " Files ", 1, &l, &r, &bot) && abs(l - (cols - 1 - r)) <= 1 && bot == rows - 4 && t_has(bot - 2, "Cancel")
+                 && t_attr(rows - 2, r + 2) == tk_attr[TK_A_STATUS], "the file picker (long names), its shadow above the status row");
     t_keys("<Snap><Esc>");
     tk_manual(book, NULL);
     t_use_snap();
     row = t_find(" The Test Manual ");
-    LAYOUT_CHECK(box_at(row, " The Test Manual ", 1, &l, &r, &bot) && abs(l - (cols - 1 - r)) <= 1 && bot == rows - 4,
-                 "the manual (its bottom, then its shadow, above the status row)");
+    LAYOUT_CHECK(box_at(row, " The Test Manual ", 1, &l, &r, &bot) && abs(l - (cols - 1 - r)) <= 1 && bot == rows - 4
+                 && t_attr(rows - 2, r + 2) == tk_attr[TK_A_STATUS], "the manual, its shadow above the status row");
     t_keys("<Snap><Esc>");
     tk_pick_size();
     t_use_snap();
     row = t_find(" Screen size ");
-    LAYOUT_CHECK(box_at(row, " Screen size ", 1, &l, &r, &bot), "the screen sizes");
+    LAYOUT_CHECK(box_at(row, " Screen size ", 1, &l, &r, &bot) && abs(l - (cols - 1 - r)) <= 1 && abs(row - (rows - 1 - bot)) <= 1,
+                 "the screen sizes, centred");
     t_keys("<Alt-H><Snap><Esc>");
     tk_handle(tk_key());
     t_use_snap();
     row = t_find("Manual");
-    LAYOUT_CHECK(row == 2 && t_char(1, t_col(0, "Help") - 1) == TK_CH_TL && r < cols, "the Help menu under its title");
+    l = t_col(0, "Help") - 1;
+    LAYOUT_CHECK(row == 2 && t_char(1, l) == TK_CH_TL && l + 20 < cols, "the Help menu under its title");
     tk_paint();
     tk_show(0, 0, 0);
     LAYOUT_CHECK(t_has(rows - 1, "Alt+X Exit") && t_col(rows - 2, "right side") == cols - 1 - 10 && t_attr(0, cols - 1) == tk_attr[TK_A_MENU],
@@ -2023,12 +2039,107 @@ static int lay_out(int cols, int rows)
 
 static void test_layout(void)
 {
+    char rel[100];
+    int i;
     puts("Everything TK draws, at 80x25, 80x60, 132x43 and 132x60");
+    mkdir(at("D/LONG"), 0755);
+    for (i = 0; i < 50; i++) {
+        snprintf(rel, sizeof rel, "D/LONG/A file with a long name, number %02d, to see it cut.TXT", i);
+        make_file(rel, i);
+    }
     CHECK(lay_out(80, 25) == 0, "at 80 x 25: every dialog, the picker, the manual, a menu and the rows whole and centred");
     CHECK(lay_out(80, 60) == 0, "...at 80 x 60");
     CHECK(lay_out(132, 43) == 0, "...at 132 x 43");
     CHECK(lay_out(132, 60) == 0, "...at 132 x 60");
     t_reset();
+}
+
+/* ---- the review of 0.2 ---------------------------------------------------------------- */
+
+static void test_review_02(void)
+{
+    static const char *const parts[] = { "One", "", NULL, "Two" };
+    int w, i, l, r, bot, row, ok;
+    puts("The review of 0.2");
+    open_screen();
+    tk_paint();
+    tk_show(0, 0, 0);
+    t_move(5, 10);
+    t_keys("q");
+    tk_handle(tk_key());
+    CHECK(tk_set_size(100, 30) == -1, "(a size not offered)");
+    tk_show(0, 0, 0);
+    CHECK(t_screen[5 * 80 + 10] == looks(cell_at(5, 10)), "...changes nothing: the pointer is still shown");
+    close_screen();
+
+    open_screen();
+    CHECK(tk_shapes(codes2, 2, dots16, dots8) == -1 && !tk_shapes_on(), "shapes the display can't take now: -1");
+    t_shapes_ok = 1;
+    tk_lines(50);
+    CHECK(tk_shapes_on() && t_shapes_live && t_shape_height == 8, "...but kept, and shown when a new size allows them");
+    tk_set_size(132, 43);
+    CHECK(tk_lines(50) == 50 && tk_cols == 132, "tk_lines keeps the columns: 132 x 43 to 132 x 50");
+    tk_paint();
+    tk_status_parts(parts, 4, NULL);
+    tk_show(0, 0, 0);
+    CHECK(t_col(48, "One  Two") == 1, "tk_status_parts: an empty part and a NULL one are passed over; a NULL right is none");
+    close_screen();
+
+    open_screen();
+    t_batch = 1;
+    tk_paint();
+    tk_show(0, 0, 0);
+    w = t_cell_writes;
+    t_move(3, 3);
+    t_keys("x");
+    CHECK(tk_peek() == 'x' && t_cell_writes == w + 1 && t_screen[3 * 80 + 3] == looks(cell_at(3, 3)),
+          "tk_peek: the pointer follows the mouse while a long job looks for keys");
+    tk_key();
+    t_batch = 0;
+    t_keys("<Snap>\n");
+    tk_ask("Many", "Eight buttons.", "~1~ First|~2~ Second|~3~ Third|~4~ Fourth|~5~ Fifth|~6~ Sixth|~7~ Seventh|~8~ Eighth", 0);
+    t_use_snap();
+    row = t_find(" Many ");
+    ok = box_at(row, " Many ", 1, &l, &r, &bot);
+    for (i = 1; ok && i <= 8; i++) {
+        char lab[16];
+        static const char *const n[] = { "", "First", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth" };
+        int rr;
+        snprintf(lab, sizeof lab, "%d %s", i, n[i]);
+        rr = t_find(lab);
+        if (rr <= row || rr >= bot || t_col(rr, lab) <= l || t_col(rr, lab) + (int)strlen(lab) >= r)
+            ok = 0;
+    }
+    CHECK(ok, "a question with eight buttons: each inside the box, on two rows if one won't hold them");
+    t_keys("8");
+    CHECK(tk_ask("Many", "Eight buttons.", "~1~ First|~2~ Second|~3~ Third|~4~ Fourth|~5~ Fifth|~6~ Sixth|~7~ Seventh|~8~ Eighth", 0) == 7,
+          "...and the last one answers");
+    t_keys("<Snap><Esc>");
+    tk_ask("Many", "Eight buttons.", "~1~ First|~2~ Second|~3~ Third|~4~ Fourth|~5~ Fifth|~6~ Sixth|~7~ Seventh|~8~ Eighth", 0);
+    t_use_snap();
+    row = t_find("8 Eighth");
+    t_mouse(TK_PRESS, row, t_col(row, "8 Eighth"));
+    CHECK(tk_ask("Many", "?", "~1~ First|~2~ Second|~3~ Third|~4~ Fourth|~5~ Fifth|~6~ Sixth|~7~ Seventh|~8~ Eighth", 0) == 7,
+          "...a press on it, on the second row, too");
+    close_screen();
+
+    /* giving the screen to the program, and taking it back */
+    open_screen();
+    tk_set_size(132, 60);
+    w = t_shows;
+    tk_screen_give();
+    CHECK(t_rows == 25 && t_cols == 80 && t_given && !t_shapes_live, "tk_screen_give: DOS's own text mode, size and shapes");
+    tk_paint();
+    tk_show(0, 0, 0);
+    t_move(4, 4);
+    t_keys("a");
+    i = t_cell_writes;
+    CHECK(tk_key() == 'a' && t_shows == w && t_cell_writes == i, "...TK shows nothing and draws no pointer, but keys still come");
+    t_rows = 50;                       /* the program leaves another mode */
+    tk_screen_take();
+    CHECK(!t_given && tk_rows == 60 && tk_cols == 132 && t_rows == 60 && t_shows == w + 1,
+          "tk_screen_take: the program's size again, whatever was left, and everything drawn");
+    close_screen();
 }
 
 /* ---- main ------------------------------------------------------------------------------ */
@@ -2082,6 +2193,7 @@ int main(int argc, char **argv)
     test_pointer();
     test_sizes();
     test_layout();
+    test_review_02();
     printf("\nTK: %d passed, %d failed\n", t_passes, t_fails);
     return t_fails != 0;
 }

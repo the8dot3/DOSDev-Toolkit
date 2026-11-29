@@ -93,7 +93,7 @@ static void command(int cmd)
     if (cmd == CMD_MANUAL)
         tk_manual(manual, NULL);
     if (cmd == CMD_ABOUT)
-        tk_message("About HELLO", "HELLO 0.1, the first example of the DOSDev Toolkit.");
+        tk_message("About HELLO", "HELLO 0.2, the first example of the DOSDev Toolkit.");
 }
 
 /* Any other key: the list's, and Enter (or a double press) on a file. */

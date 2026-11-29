@@ -122,7 +122,7 @@ int main(int argc, char **argv)
     CHECK(t_snap_has("Manual") && t_snap_has("About"), "the Help menu: Manual and About");
     t_reset();
     hello_in("D/PROJ", "<Alt-H>a<Snap>\n<Alt-X>");
-    CHECK(t_snap_has(" About HELLO ") && t_snap_has("DOSDev Toolkit"), "Help > About says what HELLO is");
+    CHECK(t_snap_has(" About HELLO ") && t_snap_has("DOSDev Toolkit") && t_snap_has("HELLO 0.2"), "Help > About says what HELLO is");
 
     t_reset();
     hello_in("D/PROJ", "<Alt-V><Snap><Esc><Alt-X>");

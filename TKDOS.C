@@ -42,6 +42,7 @@ static int mode;                       /* the BIOS video mode TK found, and keep
 static int vga;                        /* 8 a colour VGA, 7 a mono one (INT 10h AX=1A00h), else 0 */
 static int dac_reset;                  /* TK set a mode, which put the BIOS's colours in the DAC */
 static int prow = -1, pcol = -1;       /* where the mouse was last said to be, for TK's pointer */
+static int given;                      /* tk_plat_give: the program has the display */
 
 /* The BIOS data area, at segment 40h. */
 #define BIOS_SHIFT    0x417            /* Shift, Ctrl, Alt ... */
@@ -171,25 +172,52 @@ void tk_plat_palette(const unsigned char rgb[48])
     }
 }
 
-/* Keep the DOS screen as it is now, to put back later. */
+static int vesa_now(void);
+
+/* Keep the DOS screen as it is now, to put back later: when TK starts,
+ * and after a program ran (its last screen). Only a text mode's: the
+ * BIOS's own (modes 0-3, 7) or a VESA text mode (108h-10Ch). */
 static void keep_user_screen(void)
 {
-    int text_mode = _farpeekb(_dos_ds, BIOS_MODE);
+    int text_mode = _farpeekb(_dos_ds, BIOS_MODE) & 0x7F, v = vesa_now();
     user_rows = ScreenRows();
     user_cols = ScreenCols();
-    user_ok = (text_mode <= 3 || text_mode == 7) && user_rows * user_cols <= MAXCELLS;
+    user_ok = (text_mode <= 3 || text_mode == 7 || (v >= 0x108 && v <= 0x10C)) && user_rows * user_cols <= MAXCELLS;
     if (user_ok)
         ScreenRetrieve(user);
     ScreenGetCursor(&srow, &scol);
 }
 
+/* The kept screen back. If it was kept at another size (a program left
+ * 50 lines, and DOS has 25), as much of it as fits: its rows down to the
+ * cursor's, its columns from the left. A screen not kept (a graphics
+ * mode): a clean one. */
 static void put_user_screen(void)
 {
-    if (user_ok && user_rows == ScreenRows() && user_cols == ScreenCols())
-        ScreenUpdate(user);
-    else
+    int r = ScreenRows(), c = ScreenCols(), top, i, w;
+    static unsigned short fit[MAXCELLS];
+    if (!user_ok || r * c > MAXCELLS) {
         ScreenClear();
-    ScreenSetCursor(srow, scol);
+        ScreenSetCursor(0, 0);
+        return;
+    }
+    if (user_rows == r && user_cols == c) {
+        ScreenUpdate(user);
+        ScreenSetCursor(srow, scol);
+        return;
+    }
+    top = srow - (r - 1);              /* the cursor's row on the last row */
+    if (top < 0)
+        top = 0;
+    if (top > user_rows - 1)
+        top = user_rows - 1;
+    w = user_cols < c ? user_cols : c;
+    for (i = 0; i < r * c; i++)
+        fit[i] = 0x0720;               /* a blank, light grey on black */
+    for (i = 0; i < r && top + i < user_rows; i++)
+        memcpy(fit + i * c, user + (top + i) * user_cols, (size_t)w * 2);
+    ScreenUpdate(fit);
+    ScreenSetCursor(srow - top < r ? srow - top : r - 1, scol < c ? scol : c - 1);
 }
 
 /* ---- character shapes ------------------------------------------------------------ */
@@ -353,7 +381,7 @@ static int vesa_set(int vmode)
     return r.x.ax == 0x004F;
 }
 
-static int vesa_now(void)              /* the VESA mode now, or 0 */
+static int vesa_now(void)             /* the VESA mode now, or 0 */
 {
     __dpmi_regs r;
     memset(&r, 0, sizeof r);
@@ -446,14 +474,21 @@ static void mode_was_set(void)
     pal_map();
 }
 
-/* DOS's own size and font back, if TK changed them. */
+/* DOS's own size and font back, if TK changed them. If DOS's own VESA
+ * mode is refused, the VGA's text mode 3 at 25 lines: never the mode
+ * byte a VESA mode leaves, which may be a graphics mode's. */
 static void size_back(void)
 {
     if (!changed)
         return;
     changed = 0;
-    if (!dos_vesa || !vesa_set(dos_vesa))
-        vga_text(mode, dos_rows * dos_font, dos_font);
+    if (!dos_vesa || !vesa_set(dos_vesa)) {
+        int m = mode & 0x7F;
+        if (!dos_vesa && (m <= 3 || m == 7))
+            vga_text(mode, dos_rows * dos_font, dos_font);
+        else
+            vga_text(3, 400, 16);
+    }
     mode_was_set();
 }
 
@@ -620,8 +655,10 @@ int tk_plat_init(void)
     dos_cols = ScreenCols();
     dos_font = _farpeekw(_dos_ds, BIOS_POINTS);
     dos_vesa = vesa_now();
-    own_rows = own_cols = changed = 0;
+    own_rows = own_cols = changed = given = 0;
     nfound = -1;
+    if (vga && !pal_known)
+        pal_learn();                   /* DOS's colours, before any mode set loses them */
     keep_user_screen();
     crit_install();
     ctrl_c_was = __djgpp_set_ctrl_c(0);
@@ -631,12 +668,15 @@ int tk_plat_init(void)
 
 /* Give the screen back to DOS, as it was: the shapes, DOS's own size and
  * font, the colours, the cursor, and what DOS showed. The driver's mouse
- * pointer stays hidden; TK's own is gone with TK's screen. */
+ * pointer stays hidden, as the reset left it; TK's own is gone with TK's
+ * screen. If the screen is not in DOS's mode and size now (the program
+ * set a mode of its own after tk_screen_give, then crashed or ended),
+ * DOS's mode is set again whatever TK thinks it left. */
 static void give_screen(void)
 {
-    if (has_mouse)
-        mouse_call(2, NULL, NULL, NULL);
     tk_plat_shapes_done();
+    if (_farpeekb(_dos_ds, BIOS_MODE) != mode || ScreenRows() != dos_rows || ScreenCols() != dos_cols)
+        changed = 1;
     size_back();
     blink(1);
     pal_show(0);
@@ -794,27 +834,52 @@ static int translate(int ax)
 /* Is a key waiting that TK will act on? The main loop draws only when
  * none is, so keys that come faster than the screen can be drawn are all
  * taken first, and holding a key down never runs on after it's let go. */
-int tk_plat_pending(void)
+/* The mouse's place, and the wheel's steps kept for tk_plat_key; TK's
+ * pointer follows if it moved. Returns the buttons (bit 0: the left). */
+static int mouse_poll(int *row, int *col)
 {
-    unsigned head = _farpeekw(_dos_ds, BIOS_KBD_HEAD), k;
-    if (head == _farpeekw(_dos_ds, BIOS_KBD_TAIL))
-        return 0;
-    k = _farpeekw(_dos_ds, 0x400 + head);
-    if ((k & 0xFF) == 0xF0 && (k >> 8))
-        k &= 0xFF00;                   /* as INT 16h AH=10h gives it */
-    return translate(k) != TK_NONE;
+    int b = 0, x = 0, y = 0;
+    mouse_call(3, &b, &x, &y);
+    if (has_wheel)
+        wheel_left += (signed char)(b >> 8);   /* down is positive */
+    *row = y / 8;
+    *col = x / 8;
+    if (*row > rows - 1) *row = rows - 1;
+    if (*col > cols - 1) *col = cols - 1;
+    if (*row != prow || *col != pcol) {
+        prow = *row;                   /* it moved: TK's pointer follows, two cells written */
+        pcol = *col;
+        tk_pointer(*row, *col);
+    }
+    return b & 0xFF;
 }
 
-/* The waiting key, as plat_key would give it, left in the buffer. */
+/* The first key in the BIOS's buffer that is one of TK's, left there,
+ * past any that are not (Ctrl+Break's 0000h); TK_NONE if none is. The
+ * buffer is a ring of 16 words at 41Eh-43Dh. While a long job looks for
+ * keys this way, TK's pointer still follows the mouse. */
 int tk_plat_peek(void)
 {
-    unsigned head = _farpeekw(_dos_ds, BIOS_KBD_HEAD), k;
-    if (head == _farpeekw(_dos_ds, BIOS_KBD_TAIL))
-        return TK_NONE;
-    k = _farpeekw(_dos_ds, 0x400 + head);
-    if ((k & 0xFF) == 0xF0 && (k >> 8))
-        k &= 0xFF00;                   /* as INT 16h AH=10h gives it */
-    return translate(k);
+    unsigned head = _farpeekw(_dos_ds, BIOS_KBD_HEAD), tail = _farpeekw(_dos_ds, BIOS_KBD_TAIL), k;
+    int n;
+    if (has_mouse && !given) {
+        int r, c;
+        mouse_poll(&r, &c);
+    }
+    for (n = 0; head != tail && n < 16; n++) {
+        k = _farpeekw(_dos_ds, 0x400 + head);
+        if ((k & 0xFF) == 0xF0 && (k >> 8))
+            k &= 0xFF00;               /* as INT 16h AH=10h gives it */
+        if (translate(k) != TK_NONE)
+            return translate(k);
+        head = head + 2 >= 0x3E ? 0x1E : head + 2;
+    }
+    return TK_NONE;
+}
+
+int tk_plat_pending(void)
+{
+    return tk_plat_peek() != TK_NONE;
 }
 
 int tk_plat_key(void)
@@ -832,20 +897,7 @@ int tk_plat_key(void)
             continue;
         }
         if (has_mouse) {
-            int b = 0, x = 0, y = 0, row, col;
-            mouse_call(3, &b, &x, &y);
-            if (has_wheel)
-                wheel_left += (signed char)(b >> 8);   /* down is positive */
-            b &= 0xFF;
-            row = y / 8;
-            col = x / 8;
-            if (row > rows - 1) row = rows - 1;
-            if (col > cols - 1) col = cols - 1;
-            if (row != prow || col != pcol) {
-                prow = row;            /* it moved: TK's pointer follows, two cells written */
-                pcol = col;
-                tk_pointer(row, col);
-            }
+            int row, col, b = mouse_poll(&row, &col);
             tk_mouse.wheel = 0;
             if ((b & 1) != (buttons & 1)) {
                 buttons = b;
@@ -916,6 +968,21 @@ static void come_back(void)
     }
     take_screen();
     crit_install();
+}
+
+/* The display for the program itself (tk_screen_give): as for another
+ * program, but TK's critical-error handler stays, as the program still
+ * runs. And back (tk_screen_take): as after another program. */
+void tk_plat_give(void)
+{
+    give_screen();
+    given = 1;
+}
+
+void tk_plat_take(void)
+{
+    given = 0;
+    come_back();
 }
 
 int tk_plat_run(const char *cmd, int flags)

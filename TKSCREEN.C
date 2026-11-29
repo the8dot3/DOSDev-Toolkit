@@ -140,6 +140,7 @@ void tk_theme_set(int t)
 #define MAXSHAPES 32
 static unsigned char sh_codes[MAXSHAPES], sh_16[MAXSHAPES * 16], sh_8[MAXSHAPES * 8];
 static int sh_n, sh_on, has_16, has_8;    /* has_: the program gave shapes of that height */
+int tk_given;                          /* tk_screen_give: the program has the display (TKMAIN.C) */
 static unsigned char is_code[256];
 
 /* The kept shapes for the screen's height; none for a height the program
@@ -175,12 +176,8 @@ int tk_shapes(const unsigned char *codes, int n, const unsigned char *dots16, co
     if (has_8)
         memcpy(sh_8, dots8, (size_t)n * 8);
     sh_n = n;
-    if (give_shapes()) {
-        if (height == 16 ? has_16 : has_8)
-            tk_shapes_off();           /* the display can't: off */
-        return -1;                     /* (else kept, for the other height) */
-    }
-    return 0;
+    (void)height;
+    return give_shapes();              /* not now: kept, for a size that allows them */
 }
 
 void tk_shapes_off(void)
@@ -201,10 +198,11 @@ int tk_safe(int ch)
 }
 
 /* The shapes and the colours TK found, back: when TK gives up the
- * screen, in any way (TKMAIN.C). The program's shapes are kept, so
- * tk_screen_again can give them again. */
+ * screen, in any way (TKMAIN.C). The program's shapes are forgotten. */
 void tk_screen_done(void)
 {
+    sh_n = sh_on = has_16 = has_8 = 0;    /* the next tk_init starts with none */
+    memset(is_code, 0, sizeof is_code);
     tk_plat_shapes_done();
     use_palette(NULL);
 }
@@ -383,6 +381,8 @@ static int pointer_at(void)            /* its place in tk_cells, or -1 */
 void tk_pointer(int row, int col)
 {
     int at = pointer_at();
+    if (tk_given)
+        return;                        /* the program has the display: no pointer */
     if (row == ptr_r && col == ptr_c)
         return;
     if (at >= 0)
@@ -402,6 +402,8 @@ void tk_show(int row, int col, int cursor)
 {
     int at = pointer_at();
     unsigned short under = 0;
+    if (tk_given)
+        return;
     if (at >= 0) {
         under = tk_cells[at];
         tk_cells[at] = pointer_look(under);   /* on the copy shown only... */

@@ -177,7 +177,7 @@ int tk_field_key(TK_Field *f, int k)
 static int box_run(const char *title, const char *msg, const char *const *buttons, int nb, int def)
 {
     char lines[12][72];
-    int n = wrap(msg, 52, lines, 12), w = 34, h, r, c, i, sel, k, bw = 0, bx[8];
+    int n = wrap(msg, 52, lines, 12), w = 34, h, r, c, i, sel, k, bw = 0, bx[8], brow[8], nrows = 1, rw[8], rowx;
     if (nb > 8)
         nb = 8;
     sel = def >= 0 && def < nb ? def : 0;
@@ -192,20 +192,33 @@ static int box_run(const char *title, const char *msg, const char *const *button
         w = (int)strlen(title) + 6;
     if (w > tk_cols - 4)
         w = tk_cols - 4;
-    h = n + 6;
+    /* The buttons in rows that fit inside the box (w - 4): rw[] holds each
+     * row's width, brow[] each button's row. */
+    rw[0] = 0;
+    for (i = 0; i < nb; i++) {
+        int bi = tk_hotlen(buttons[i]) + 4;
+        if (rw[nrows - 1] && rw[nrows - 1] + 2 + bi > w - 4) {
+            nrows++;
+            rw[nrows - 1] = 0;
+        }
+        rw[nrows - 1] += (rw[nrows - 1] ? 2 : 0) + bi;
+        brow[i] = nrows - 1;
+    }
+    h = n + 5 + nrows;
     r = (tk_rows - h) / 2;
     c = (tk_cols - w) / 2;
     for (;;) {
-        int x = c + (w - bw) / 2;
         tk_paint();
         tk_frame(r, c, h, w, title);
         for (i = 0; i < n; i++)
             tk_text(r + 2 + i, c + 3, lines[i], tk_attr[TK_A_DIALOG], w - 6);
-        for (i = 0; i < nb; i++) {
+        for (i = 0, rowx = -1; i < nb; i++) {
             char t[40];
+            if (i == 0 || brow[i] != brow[i - 1])
+                rowx = c + (w - rw[brow[i]]) / 2;
             snprintf(t, sizeof t, " %.30s ", buttons[i]);
-            bx[i] = x;
-            x += tk_button(r + h - 3, x, t, i == sel) + 2;
+            bx[i] = rowx;
+            rowx += tk_button(r + n + 3 + brow[i], rowx, t, i == sel) + 2;
         }
         tk_show(0, 0, 0);
         k = tk_plat_key();
@@ -218,9 +231,10 @@ static int box_run(const char *title, const char *msg, const char *const *button
         else if (k == TK_RIGHT || k == TK_TAB)
             sel = (sel + 1) % nb;
         else if (k == TK_MOUSE) {
-            if (tk_mouse.event == TK_PRESS && tk_mouse.row == r + h - 3)
+            if (tk_mouse.event == TK_PRESS)
                 for (i = 0; i < nb; i++)
-                    if (tk_mouse.col >= bx[i] && tk_mouse.col < bx[i] + tk_hotlen(buttons[i]) + 4)
+                    if (tk_mouse.row == r + n + 3 + brow[i] && tk_mouse.col >= bx[i]
+                        && tk_mouse.col < bx[i] + tk_hotlen(buttons[i]) + 4)
                         return i;
         } else {
             int ch = TK_KBASE(k) < 256 && !(k & TK_MODS) ? toupper(TK_KBASE(k)) : 0;
