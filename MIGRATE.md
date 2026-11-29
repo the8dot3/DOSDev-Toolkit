@@ -1,11 +1,30 @@
 # Moving DS and DE onto TK
 
-TK 0.1 is built so that DS and DE could later be built on it, but they
-are not moved in this version (`docs/DESIGN.md`, "Not in 0.1"). This
-document says what each move would take: which of their files TK
-replaces, which names change, what TK lacks for each, the risks, and an
-order to do it in. It was written against DS 0.2.1 (`03ec212`) and DE
-0.7 (`c328330`).
+TK is built so that DS and DE could later be built on it, but they are
+not moved yet (`docs/DESIGN.md`, "Not in 0.1"). This document says what
+each move would take: which of their files TK replaces, which names
+change, what TK lacks for each, the risks, and an order to do it in. It
+was written for TK 0.1 against DS 0.2.1 (`03ec212`) and DE 0.7
+(`c328330`), and brought up to date for TK 0.2 against DE 0.8.1
+(`10edb2a`).
+
+## Done in TK 0.2
+
+- **Screen sizes**, as DE 0.8.1 has them (80 x 25, 43, 50 and the VESA
+  text modes): `tk_sizes`, `tk_set_size`, `tk_pick_size`. `TKDOS.C`'s
+  code for them is DE 0.8.1's, with TK's names. DE's `plat_sizes` and
+  `plat_set_size(rows, cols)` become `tk_sizes` and
+  `tk_set_size(cols, rows)`: note the order. DS's View > 50 lines
+  becomes `tk_lines` (still there), or the size list.
+- **The mouse pointer drawn by the program**, as DE 0.8.1 does it:
+  `scr_pointer`, `scr_pointer_lost` and `plat_cell` become `tk_pointer`,
+  `tk_pointer_lost` and `tk_plat_cell`.
+- **The key order.** In 0.2, an item's F key or Ctrl or Alt key is
+  looked for before the program's key function. DS's columns take only
+  F2 and plain keys before its shortcuts, and F2 is no item's key, so DS
+  would behave the same (its `panel_key` uses no Ctrl or Alt key). DE
+  needs checking: its editor takes many Ctrl keys, and any that is also
+  an item's key would now reach the item first.
 
 DS comes first, because TK is DS's own code: most of the move is a
 change of names. DE's code is older and goes further from TK.
@@ -132,15 +151,21 @@ Two changes are more than a name:
 ## DE onto TK
 
 DE 0.7's screen, menu and dialog code is the older form of DS's. DE's
-`SCREEN.C` is TK's `TKSCREEN.C` but for names and shapes. The rest
-differs more.
+`SCREEN.C` was TK's `TKSCREEN.C` but for names and shapes. DE 0.8 has
+since added four syntax roles (`A_FUNCTION`, `A_OPERATOR`, `A_CONSTANT`,
+`A_ESCAPE`) in the middle of its list, after `A_SYMBOL`, and changed its
+colour rows (plain text is light grey in Borland blue). TK 0.2 keeps DE
+0.7's roles and rows, and adds its three mark roles at the end. Moving DE
+means TK takes DE 0.8's rows and roles; programs that use `TK_A_` names
+are not hurt by the numbers moving, but DS's look would change with
+DE's. The rest differs more.
 
 ### Which of DE's files TK replaces
 
 | DE's file | Under TK |
 | --- | --- |
 | `src/SCREEN.C` | `TKSCREEN.C` |
-| `src/DOS.C` | `TKDOS.C`, for the screen, keys, mouse and colours. DE's `plat_exec` with a log, `plat_user_screen`, `plat_repeat`, `plat_shift`, `plat_mtime` and `plat_fullpath` have no TK form (below). |
+| `src/DOS.C` | `TKDOS.C`, for the screen, keys, mouse, colours, screen sizes and the pointer (DE 0.8.1's own code there). DE's `plat_exec` with a log, `plat_user_screen`, `plat_repeat`, `plat_shift`, `plat_mtime` and `plat_fullpath` have no TK form (below). |
 | `src/DIALOG.C` | The menus become `TK_Menu` tables; `msg_box` becomes `tk_ask` (or `tk_message`), `input_box` `tk_input`. `open_box` could become `tk_pick_file`, with the differences below. `pick_run` and `busy_box` have no TK form. |
 | `src/HELP.C` | `help_manual` becomes `tk_manual`. The reference list (`help_reference`, `help_entry`, `help_lookup`) is DE's own and stays. |
 | `src/MAIN.C`, `src/BUFFER.C` | `xrealloc`, `xstrdup`, `eq_nocase` and the restore on out of memory become TK's. DE's `DE.CFG` reading could use `TK_Ini`. |
@@ -189,16 +214,18 @@ DE's dialogs do several things DS's do not, and TK 0.1 has only DS's:
 - **Paths.** DE keeps paths as DJGPP gives them, `d:/proj/main.c`, with
   `/`. TK keeps DOS's, `D:\PROJ\MAIN.C`. Every path DE shows, saves in
   `DE.CFG` or compares would need checking.
-- **Keys and the mouse.** DE's mouse has no double press and no wheel,
-  and its dialogs act on every press. Under TK, DE gains both, and its
-  dialogs ignore a double press, as DS's do. That is a change users
-  would notice, for the better, but DE's tests would need to follow.
+- **Keys and the mouse.** DE's mouse has no double press, and its
+  dialogs act on every press. Under TK, DE gains it, and its dialogs
+  ignore a double press, as DS's do. That is a change users would
+  notice, for the better, but DE's tests would need to follow. DE 0.8's
+  wheel gives all its steps at once (`mouse.wheel` can be 3); TK gives
+  one step an event.
 
 ### Risks for DE
 
-- DE has no crash handler: on a crash its screen is left as it was. TK
-  adds one, which is only better, but the restore order (shapes, colours,
-  screen) is new to DE.
+- DE 0.8 has its own crash handlers and `atexit` (in `DOS.C`), which
+  give its screen back; TK's do the same, with the shapes as well. Only
+  one set must stay.
 - DE is the larger program (about 10,000 lines of source) and its dialogs are used
   by many features; the `pick_run` gap alone touches three of them.
 - DE's editor draws its own status and key rows in `EDITOR.C`, with the

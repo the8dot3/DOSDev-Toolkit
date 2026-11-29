@@ -1,4 +1,4 @@
-/* TK - the DOSDev Toolkit 0.1: a small library for text-mode DOS programs
+/* TK - the DOSDev Toolkit 0.2: a small library for text-mode DOS programs
  * with a menu bar, windows, dialogs, a status row, a key row and a mouse,
  * in the style of DE (the editor) and DS (the file navigator).
  *

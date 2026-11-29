@@ -1,14 +1,19 @@
-# TK, the DOSDev Toolkit 0.1
+# TK, the DOSDev Toolkit 0.2
 
 TK is a small C library for text-mode DOS programs in the style of DE
 (the DOSDev Editor) and DS (the DOSDev Shell): a menu bar, windows with
 frames and shadows, dialogs, a status row and a key row, the mouse, and
-DOSDev's colour themes. It is the screen, menu, dialog, mouse and
-platform code of DS 0.2.1, taken out of DS and made into one library.
+DOSDev's colour themes, at every screen size the display has, from 80 x
+25 to 132 x 60. It began as the screen, menu, dialog, mouse and platform
+code of DS 0.2.1, taken out of DS and made into one library; 0.2 adds
+DE 0.8.1's screen sizes and mouse pointer, and what DX, the first
+program built on TK, found missing. TK draws the mouse pointer itself,
+so it shows in every size (the DOS mouse driver draws none in the VESA
+text modes).
 
 With TK, a new program with a menu bar, a window and a dialog is about
 a hundred lines. The example in this repository, `examples/HELLO.C`, is
-117 lines with its comments.
+120 lines with its comments.
 
 TK is written to be read. `TOUR.md` explains how each part works and
 why. `TK.H` says what every call does, what it returns, and how it fails.
@@ -35,16 +40,17 @@ There is no library file to link. You can read and step into every line.
 ## The example, walked through
 
 HELLO lists the files in the folder it starts in. Enter shows the size
-of the file that is lit. File > Open finds a file in any folder. F1 shows
-a manual with two topics. Alt+X leaves.
+of the file that is lit. File > Open finds a file in any folder. View >
+Screen size changes the screen's size. F1 shows a manual with two topics.
+Alt+X leaves.
 
 Here is how it is built, from the top of `examples/HELLO.C` down.
 
 **The commands.** Every menu item has a command number. HELLO names its
-four:
+five:
 
 ```c
-enum { CMD_OPEN = 1, CMD_EXIT, CMD_MANUAL, CMD_ABOUT };
+enum { CMD_OPEN = 1, CMD_EXIT, CMD_SIZE, CMD_MANUAL, CMD_ABOUT };
 ```
 
 **The menu bar is data.** Each item has a label (the letter between `~`
@@ -95,9 +101,12 @@ from a menu or by its key. `CMD_OPEN` runs the file picker,
 `tk_pick_file`, which returns 0 and the chosen file's path (its last
 argument, 0, leaves hidden files out; `TK_DIR_HIDDEN` would show them).
 `CMD_EXIT`
-calls `tk_quit`, which ends the main loop.
+calls `tk_quit`, which ends the main loop. `CMD_SIZE` calls
+`tk_pick_size`, TK's own list of the screen sizes this display has.
 
-**Keys.** Every other key goes to `key`. HELLO gives it to its list:
+**Keys.** Every other key goes to `key` (after the menus, and after the
+items' F keys and Ctrl and Alt keys, so `key` can never switch off F3 or
+Alt+X). HELLO gives it to its list:
 
 ```c
 static int key(int k)
@@ -125,7 +134,7 @@ TK's main loop with `tk_run`, and gives the screen back with `tk_done`:
         fputs("HELLO needs a text screen of at least 80 columns and 25 rows.\n", stderr);
         return 1;
     }
-    tk_run();
+    tk_run();                          /* until tk_quit */
     tk_done();
 ```
 

@@ -1,5 +1,29 @@
 # Changes
 
+## 0.2 (2026-11-29)
+
+- Screen sizes: `tk_sizes`, `tk_set_size(cols, rows)` and a ready-made
+  dialog, `tk_pick_size`: 80 x 25, 43 and 50 on a VGA, and the VESA text
+  modes 108h-10Ch (80 x 60, 132 x 25, 43, 50, 60) the card lists.
+  `tk_lines` stays. DOS gets its own size back on every way out and
+  around `tk_exec`; the program's size comes back after a child. After a
+  change, failed or not, TK's cells follow the screen. Everything TK
+  draws is laid out for every size from 80 x 25 to 132 x 60.
+- TK draws the mouse pointer itself, in every size (the DOS mouse driver
+  draws none in the VESA text modes). From DE 0.8.1.
+- `tk_peek`: the waiting key, left waiting.
+- `tk_status_parts`: the status row from parts, the last dropped whole.
+- `tk_window_foot`: a text in a window's bottom edge.
+- Menu items' F keys and Ctrl and Alt keys come before the program's key
+  function, which can no longer switch them off.
+- `TK_A_MARK1` to `TK_A_MARK3`: colours for marking data, tested for
+  contrast on all four palettes.
+- HELLO: View > Screen size.
+- For platforms: `tk_plat_peek`, `tk_plat_sizes`, `tk_plat_set_size`
+  (in place of `tk_plat_lines`), `tk_plat_cell`, `tk_pointer`,
+  `tk_pointer_lost`. For tests: `t_move`, `t_cell_writes`, `t_size_fail`;
+  `t_reset` puts the screen back to 80 x 25.
+
 ## 0.1 (2026-11-28)
 
 The first version: the screen, menu, dialog, mouse and platform code of

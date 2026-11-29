@@ -20,9 +20,10 @@ lines move.
 5. A dialog is a small loop inside the big one
 6. The file picker
 7. A safe exit, on every way out
-8. How to test a TK program
-9. Exercises
-10. Glossary
+8. Screen sizes, and TK's own mouse pointer
+9. How to test a TK program
+10. Exercises
+11. Glossary
 
 ---
 
@@ -45,7 +46,7 @@ that a name, so the code can say `TK_List list;` (HELLO.C) and then
 **`enum`: names for numbers.** HELLO names its commands:
 
 ```c
-enum { CMD_OPEN = 1, CMD_EXIT, CMD_MANUAL, CMD_ABOUT };
+enum { CMD_OPEN = 1, CMD_EXIT, CMD_SIZE, CMD_MANUAL, CMD_ABOUT };
 ```
 
 `CMD_OPEN` is 1, and each name after it is one more: `CMD_EXIT` is 2,
@@ -164,7 +165,7 @@ test's scratch folder. DS did that mapping inside its `FS.C`, under
 `TKDOS.C` cannot run on Linux as it is, but it is tested twice there.
 `tests/run.sh` type-checks it against stand-ins for DJGPP's headers
 (`tests/stubs/`), and `tests/DOSMOCK.C` runs it against a pretend DOS
-(chapter 8).
+(chapter 9).
 
 ## 2. Cells and colour roles
 
@@ -195,7 +196,11 @@ the drawing code can be simple (draw everything, every time) and the
 screen is still fast.
 
 **How: roles.** A program never writes a colour number. It writes a
-role: `tk_attr[TK_A_MENU]`, `tk_attr[TK_A_DIALOG]`. The roles are DE's and
+role: `tk_attr[TK_A_MENU]`, `tk_attr[TK_A_DIALOG]`. Three roles,
+`TK_A_MARK1` to `TK_A_MARK3`, are for a program's own marks in a window
+(the kinds of value a file inspector shows, say): a test checks that in
+every theme each is at least 3:1 on the window's background and plainly
+unlike text and the others. The roles are DE's and
 DS's, in their order, with `TK_` in front, so the same names mean the
 same parts in all three. `tk_theme_set` fills `tk_attr` from one of three
 rows of a table in `TKSCREEN.C`: Borland blue, a dark palette, a light
@@ -231,9 +236,9 @@ int tk_run(void)
     running = 1;
     tk_paint();
     tk_show(0, 0, 0);
-    while (running) {
+    while (tk_running()) {
         tk_handle(tk_key());
-        if (running && !tk_pending()) {
+        if (tk_running() && !tk_pending()) {
             tk_paint();
             tk_show(0, 0, 0);
         }
@@ -246,8 +251,10 @@ int tk_run(void)
   a character, a code such as `TK_F1`, and `TK_SHIFT`, `TK_CTRL` or
   `TK_ALT` added as bits (`TK_ALT | 'X'` is Alt+X). A mouse event is
   `TK_MOUSE`, with the details in `tk_mouse`.
-- `tk_handle` gives the key to the menus first, then to the program's
-  `key` function, then looks for a menu item with that key.
+- `tk_handle` gives the key to the menus first; then, if it is an F key
+  or has Ctrl or Alt, to the menu item with that key; then to the
+  program's `key` function; then, for any other key, to the menu item
+  with it (chapter 4 says why).
 - `tk_paint` draws everything into the cells from nothing: the bar, the
   desktop, the program (its `draw` function), the status row, the key
   row.
@@ -328,6 +335,16 @@ through every item that is shown; if its key is the one pressed, the
 program's `command` gets that item's command. So a menu item and its key
 always run the same code, and the key shown at the item's right is the
 key that works.
+
+When it looks matters. An F key, or a key with Ctrl or Alt (an
+*accelerator*), is looked for among the items before the program's `key`
+function sees it; any other key after. This was learnt from DX, the
+first program on TK: its fields panel answered 1 for every key while it
+had the keys, and so switched off F2 and Alt+X. Now no key function can
+do that. Enter, Del and letters still go to the program first, so a list
+can take Enter even when File > Open shows Enter as its key. A program
+that wants an F key for itself in some state hides that item then, with
+its `shown` hook.
 
 **The mouse in a menu.** A press on a title opens that menu. Inside it,
 pressing and letting go on an item chooses it, so you can also press on
@@ -445,10 +462,14 @@ ugly: the user cannot read what DOS says next.
 ```c
 static void restore_screen(void)
 {
-    tk_screen_done();      /* the shapes, then the colours TK found */
-    tk_plat_done();        /* DOS's lines, mouse, cursor, screen, handler, Ctrl+C */
+    tk_screen_done();
+    tk_plat_done();
 }
 ```
+
+`tk_screen_done` puts back the shapes, then the colours TK found;
+`tk_plat_done` DOS's own screen size, the cursor, DOS's text, the
+critical-error handler and Ctrl+C.
 
 | Way out | Where | What runs |
 | --- | --- | --- |
@@ -518,15 +539,89 @@ runs, so that program sees DOS's usual question, and put back after.
 
 **Running another program.** `tk_exec` puts the VGA's own shapes back,
 then `tk_plat_run` gives the screen to DOS (`leave_screen`: DOS's
-handler, the mouse pointer off, DOS's lines, colours, cursor and screen),
-runs the program with `system`, and takes the screen back (`come_back`:
-TK's video mode if the program changed it, TK's lines, colours, mouse and
-handler). Then `tk_screen_again` makes the cells again at the screen's
-size and gives the program's shapes again. TK tells the platform its
-lines when it starts (`tk_init` calls `tk_plat_lines`), so that after a
-program that leaves 50 lines, the screen comes back with TK's.
+handler, DOS's own screen size, colours, cursor and screen), runs the
+program with `system`, and takes the screen back (`come_back`: DOS's size
+again if the program left another mode or size, then `take_screen`: the
+program's own size, its colours, the mouse and the handler). Then
+`tk_screen_again` makes the cells again at the screen's size and gives
+the program's shapes again. Chapter 8 says more about sizes.
 
-## 8. How to test a TK program
+## 8. Screen sizes, and TK's own mouse pointer
+
+**Sizes.** A text screen's size is counted in characters. A VGA shows 80
+columns in 400 scan lines: with its 8 by 16 font that is 25 rows, with
+the 8 by 8 font 50 (43 in 350 lines). A card with a VESA BIOS may have
+text modes of its own: 108h is 80 by 60, and 109h to 10Ch are 132
+columns by 25, 43, 50 and 60. `tk_sizes` lists what this display has (on
+DOSBox-X's S3, which DOSDev uses, all eight), and `tk_set_size(cols,
+rows)` changes to one. A program can also offer the choice in two lines,
+as HELLO does:
+
+```c
+static const TK_Item view_menu[] = { { "Screen ~s~ize...", "", 0, CMD_SIZE }, TK_MENU_END };
+```
+
+and, in its `command`, `tk_pick_size();`, a ready-made list of the sizes
+with the one now marked.
+
+The code that changes the size is DE 0.8.1's, in `TKDOS.C`: `find_sizes`
+asks the VGA and the VESA BIOS; `size_own` sets the program's size;
+`size_back` puts DOS's back. Every way out calls `size_back` (through
+`give_screen`), and so does `leave_screen` before another program;
+`take_screen` calls `size_own` after it. A size change can fail: the card
+may refuse a mode it listed. Then `size_back` leaves DOS's own size, and
+`tk_set_size` makes TK's cells again at whatever size the screen has
+now, failed or not:
+
+```c
+    int r = tk_plat_set_size(cols, rows);
+    tk_screen_again();
+```
+
+DE 0.8's review found the bug this prevents: after a failed change, DE's
+cells stayed at the size it had asked for, and it drew a screen of the
+wrong size. Everything TK draws is laid out from `tk_rows` and
+`tk_cols`, and the tests draw every dialog at 80x25, 80x60, 132x43 and
+132x60 and check each is whole and centred (`test_layout`).
+
+**The pointer.** The mouse driver draws its own text pointer only in the
+BIOS's text modes. In a VESA text mode it draws nothing, so at 80x60 or
+132 columns the pointer vanishes, though presses still land. So TK draws
+its own, in every size, and the driver's stays hidden. It looks as the
+driver's does, the cell's colours swapped (`TKSCREEN.C`):
+
+```c
+static unsigned short pointer_look(unsigned short cell)
+{
+    return (unsigned short)((cell & 0x77FF) ^ 0x7700);
+}
+```
+
+`& 0x77FF` keeps the character and clears the two "bright" bits of the
+colours; `^ 0x7700` then flips the colours' other bits, so light grey on
+black becomes black on light grey, and blue becomes brown.
+
+The pointer is never in `tk_cells`. `tk_show` puts it on the copy that
+goes to the screen and takes it off again; so the program's drawing is
+never spoiled by it. When the mouse moves and no key is pressed, nothing
+needs drawing again: `tk_plat_key` (`TKDOS.C`) sees the move and calls
+`tk_pointer`, which writes just two cells straight to the screen
+(`tk_plat_cell`), the one it leaves as the program drew it, and the one
+it reaches:
+
+```c
+            if (row != prow || col != pcol) {
+                prow = row;            /* it moved: TK's pointer follows, two cells written */
+                pcol = col;
+                tk_pointer(row, col);
+            }
+```
+
+When the screen is made again (a new size, after a program),
+`tk_pointer_lost` forgets where it was, and no pointer is drawn until the
+mouse says where it is. On the way out, DOS's screen goes back over it.
+
+## 9. How to test a TK program
 
 **The stand-in platform.** `host/TKHOST.C` keeps every promise of the
 `tk_plat_` calls, Linux's way:
@@ -541,6 +636,12 @@ program that leaves 50 lines, the screen comes back with TK's.
   it further, so a test can make two presses a double press or not.
 - **Drives are folders**: with `t_root` set to a scratch folder,
   `D:\PROJ` is `<root>/D/PROJ`.
+- **The mouse moves** with `t_move(row, col)`: no event for the program,
+  but TK's pointer follows, and the cells it writes are counted
+  (`t_cell_writes`).
+- **Sizes**: the stand-in offers the eight sizes of DOSBox-X's S3;
+  `t_size_fail` makes the next change fail, leaving DOS's 80 x 25, as on
+  DOS.
 - **Programs don't run**: `tk_plat_run` records the command, its flags,
   and whether the shapes were still on.
 - **What was put back** can be reported through a pipe, a letter each:
@@ -586,16 +687,16 @@ tests use `fresh`, which calls it) before each run, so counts and hooks
 from the last test don't leak in. Check what the screen says, and its
 colours where colour is the point.
 
-## 9. Exercises
+## 10. Exercises
 
 Each one changes `examples/HELLO.C`. Run `make test` after each; HELLO's
 tests should still pass, and you can add a test for what you added.
 
-### 9.1 Add a menu item
+### 10.1 Add a menu item
 
 Add File > Read again, on Ctrl+R, which reads the folder again.
 
-1. Add a command: `enum { CMD_OPEN = 1, CMD_EXIT, CMD_MANUAL, CMD_ABOUT, CMD_READ };`
+1. Add a command: `enum { CMD_OPEN = 1, CMD_EXIT, CMD_SIZE, CMD_MANUAL, CMD_ABOUT, CMD_READ };`
 2. Add the item to `file_menu`, before the line:
    `{ "~R~ead again", "Ctrl+R", TK_CTRL | 'R', CMD_READ },`
 3. In `command`: `if (cmd == CMD_READ) read_folder();`
@@ -610,7 +711,7 @@ old list go before reading a new one. A test:
     CHECK(t_snap_has("Read again") && t_snap_has("Ctrl+R"), "File has Read again, Ctrl+R");
 ```
 
-### 9.2 Add a dialog with two lines to type
+### 10.2 Add a dialog with two lines to type
 
 A dialog TK does not have: a name and a size, with Tab to move between
 them. It is built from `tk_frame`, `TK_Field` and `tk_button`, in the
@@ -662,7 +763,7 @@ To try it, add a File item that calls it, and show what was typed with
 `tk_mouse.row` and `tk_mouse.col` with where `tk_button` drew it, as
 `tk_input` does in `TKDIALOG.C`.
 
-### 9.3 Add a second window
+### 10.3 Add a second window
 
 Show two windows side by side: the files on the left, and on the right,
 say, the same list again (later: a folder's subfolders). Tab moves the
@@ -709,7 +810,10 @@ focus between them.
 Which list's file does Enter show? The one with the focus. Write a test
 that presses Tab, Down and Enter, and checks the message.
 
-## 10. Glossary
+## 11. Glossary
+
+**Accelerator.** A menu item's key that is an F key or has Ctrl or Alt.
+TK looks for it before the program's key function sees the key.
 
 **atexit.** A C library call that adds a function to the list called
 when the program ends by `exit` or by returning from `main`. `tk_init`
@@ -755,6 +859,9 @@ TK_CHOSEN = 2 };`.
 
 **Focus.** The part of the screen that gets the keys. A window with the
 focus has a double frame.
+
+**Font height.** How many rows of dots each character has: 16 at 25
+rows on a VGA, 8 at 43, 50 and 60 rows.
 
 **Function pointer.** A variable holding the address of a function,
 which can be called through it: `TK_App`'s `draw`, `command` and `key`.
@@ -804,6 +911,9 @@ by the video card from a font. Mode 3 is 80 × 25 in colour.
 
 **Theme.** A set of colours for the roles: Borland blue, Midnight,
 Paper, Solar, or "Follow DOSDev".
+
+**VESA.** A standard for the BIOS of a video card beyond the VGA. Its
+text modes 108h to 10Ch give 80 x 60 and 132 columns.
 
 **void \*.** A pointer to anything. It is passed along untouched and
 turned back into its own type where it is used, as `pick_label` does
