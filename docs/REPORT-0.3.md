@@ -74,3 +74,57 @@ the screenshots' list. HELLO itself was not run in DOS for 0.3.
   drive larger than 2 GB, in real DOS.
 - `tk_which` in DOS (DE was not on the PATH in the runs).
 - `tk_progress` in DOS with a copy long enough to press Esc.
+
+## Review and fixes
+
+The review (DS and TK 0.3; reviewer's tests in the scratch folder
+`ds3review/t/R1.C`, `R2.C`) found one regression and seven smaller
+points. Each was checked first, then fixed test-first, in `369fada`
+(code) and `895ee83` (docs).
+
+1. **Regression: an answered box stayed up during a job.** Checked with
+   R1 and R2: after "ONE.TXT is already there" was answered, the box
+   stayed on the screen while the next files were done. Fixed: `int
+   tk_boxed` (internal, TK.H), set by every box and menu TK draws
+   (`tk_frame`, the manual's page, the menus and the lit bar), cleared by
+   `tk_paint`; `tk_progress` draws the program again when it is set. New
+   `void tk_keys_drop(void);` for the program's questions in a job (DS
+   uses it). Tests: after a question, a message, a short list, a line to
+   type and the manual, the next `tk_progress` shows no box, and only
+   the first step draws.
+2. **Long messages.** A message now wraps at 52 columns on 80, `tk_cols -
+   28` up to 70 on a wider screen, and keeps `tk_rows - 9` lines (16 on
+   25 rows). Tests at 80x25 and 132x60.
+3. **A key built every dynamic menu.** `item_key` now looks only in the
+   menus' `items` tables; a built menu lists its items with keys there
+   too (TK.H says so). Test: keys, used or not, call no build hook.
+4. **`tk_pick_size`'s first entry failing** now says so (DOSDev's size,
+   or DOS's own). Test with `t_size_fail`.
+5. **`DOSDEV_SCREEN`** takes `x` or `X`. Test.
+6. **DOSMOCK** tests `tk_plat_mkdir`, `tk_plat_rmdir`, `tk_plat_set_time`,
+   `tk_plat_drive_dir`, `tk_plat_which` finding a program and not.
+7. **Docs**: MIGRATE's run-on line, TOUR, README, CHANGELOG.
+8. **`^C` after the program ends** (seen in DOSBox-X after a program that
+   had Ctrl+C or Ctrl+X pressed through XTest). Checked in DOSBox-X with
+   the same script against DS 0.2.1 (built from `49be391`), DS 0.3 before
+   and after this fix, and HELLO on TK before and after: every one shows
+   `dir^C`, and none does when no Ctrl key was pressed. So it is old, and
+   it is not in the BIOS's data: `tk_plat_done` now empties the BIOS
+   keyboard buffer and clears the BIOS's Ctrl+Break bit (0040:0071 bit
+   7) after putting DJGPP's Ctrl+C setting back (DOSMOCK checks the
+   order), and the echo is still there. It comes from DOSBox-X's own DOS
+   and shell (its "Shell Int 23 CTRL+C" handling notes the Ctrl+C itself),
+   which a program can't clear without letting DOS act on the Ctrl+C. The
+   command still runs. On real DOS the BIOS state is all there is, and TK
+   now leaves it clean; not tried on real DOS.
+9. **New: `PROGRAM /CHECK FILE`.** `int tk_check(int argc, char **argv,
+   const char *name_and_version);` returns -1 when argv[1] is not /CHECK
+   (or -check), else takes and gives back the screen without a key,
+   writes "NAME ok" and a line end into FILE, and returns the exit status
+   (0, or 1 with a reason on stderr). HELLO uses it ("HELLO 0.3 ok");
+   tests on the host for HELLO and on its own. In DOSBox-X, `DS /CHECK
+   OUT.TXT` then `TYPE OUT.TXT` showed "DS 0.3 ok".
+
+Tests now: TKDOS.C 85, TK 381, HELLO 26, all passing; both makes ran
+`all`, `test` and `clean`; the cross build has no warnings. DX's sources
+compile against the new `TK.H`.
