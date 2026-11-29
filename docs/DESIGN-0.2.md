@@ -53,7 +53,8 @@ noted.
    max)` (80x25, 80x43, 80x50 on a VGA; the VESA text modes 108h-10Ch the
    card lists), `int tk_set_size(int cols, int rows)`, and `int
    tk_pick_size(void)`, a ready-made dialog. `tk_lines(n)` stays, as
-   `tk_set_size(80, n)`. The platform's `tk_plat_lines` becomes
+   `tk_set_size(tk_cols, n)` (decided in the review: it keeps the
+   columns, which at 80 is 0.1's meaning). The platform's `tk_plat_lines` becomes
    `tk_plat_sizes` and `tk_plat_set_size`. DOS gets its own size back on
    every way out and around `tk_exec`; the program's size comes back after
    a child. After any change, failed or not, TK's cells follow the size
@@ -72,7 +73,7 @@ noted.
 | roles end at `TK_A_MARKWARN` | `TK_A_MARK1`, `TK_A_MARK2`, `TK_A_MARK3` after it |
 | (none) | `typedef struct { int rows, cols; char how[40]; } TK_Size;` |
 | (none) | `int tk_sizes(TK_Size *out, int max);`, `int tk_set_size(int cols, int rows);`, `int tk_pick_size(void);` |
-| `int tk_lines(int lines);` | unchanged in use: `tk_set_size(80, lines)` |
+| `int tk_lines(int lines);` | unchanged in use: `tk_set_size(tk_cols, lines)` |
 | `int tk_plat_lines(int lines);` | `int tk_plat_sizes(TK_Size *out, int max);`, `int tk_plat_set_size(int cols, int rows);` |
 | (none) | `void tk_plat_cell(int row, int col, unsigned short cell);`, `void tk_pointer(int row, int col);`, `void tk_pointer_lost(void);` |
 | `TK_VERSION "0.1"` | `"0.2"` |

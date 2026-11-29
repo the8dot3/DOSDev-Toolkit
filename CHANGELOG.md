@@ -18,6 +18,15 @@
   function, which can no longer switch them off.
 - `TK_A_MARK1` to `TK_A_MARK3`: colours for marking data, tested for
   contrast on all four palettes.
+- `tk_screen_give` and `tk_screen_take`: the display for the program
+  itself (a picture in a graphics mode), and back; DOS's text mode on a
+  crash or exit in between.
+- After leaving, DOS's text is put back when DOS was in a VESA text mode
+  too, and a program's last screen at another size is shown as much as
+  fits; character shapes are kept for a size that allows them; a
+  question's buttons wrap onto more rows; the file picker's shadow stays
+  off the status row; `tk_peek` passes over Ctrl+Break and keeps the
+  pointer following the mouse.
 - HELLO: View > Screen size.
 - For platforms: `tk_plat_peek`, `tk_plat_sizes`, `tk_plat_set_size`
   (in place of `tk_plat_lines`), `tk_plat_cell`, `tk_pointer`,

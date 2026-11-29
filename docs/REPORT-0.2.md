@@ -82,3 +82,75 @@ dialog, the picker, the manual, a menu and the rows are drawn at 80x25,
 
 Every `git push` in this job was refused by the session's permission
 system, so the commits are local only.
+
+## Review and fixes
+
+The review found nothing Critical; DE 0.8's two bugs were not repeated,
+and the pointer and the key order were found sound. Each finding was
+checked first (all ten held), then fixed test-first; undoing each fix
+makes its test fail again.
+
+1. DOS in a VESA text mode: `keep_user_screen` kept only the BIOS's own
+   text modes, so `tk_done` cleared the screen. A VESA text mode
+   (108h-10Ch) is kept too.
+2. A size not offered went to the platform and made the cells again, so
+   the pointer vanished until the mouse moved. `tk_set_size` now returns
+   -1 first, and nothing changes.
+3. `give_screen` hid the driver's pointer a second time. Dropped; the
+   pretend DOS checks the hide count is exactly the reset's (-1) after
+   `tk_init`, during a program and after `tk_done`.
+4. After a program that left another size, `tk_done` cleared the screen.
+   Now its last screen is shown, as much as fits: the rows down to its
+   cursor's row, the columns from the left; after a graphics mode, a
+   clean screen. Both tested.
+5. `size_back` fell back to `vga_text(mode)` with a VESA mode's byte.
+   Now text mode 3 at 25 lines.
+6. `tk_shapes` at a size that can't show them switched them off for
+   good. They are kept and shown at each size that allows them;
+   `tk_done` forgets them.
+7. Tests: `lay_out` checked a stale variable. It now draws the heaviest
+   content (12 lines of 52 characters, four buttons, 100 items, long
+   names) at all four sizes and checks centring, the sizes dialog too.
+   The file picker's box now ends where the manual's does, so its
+   shadow is off the status row.
+8. Documents: `TK.H` on `tk_init` and the shape heights, `tk_window_foot`
+   cuts at w - 6, `SHARED.md`'s key order, HELLO's About (0.2), TOUR's
+   two-field dialog centred from `tk_rows` and `tk_cols`. `tk_lines`
+   keeps the columns (`tk_set_size(tk_cols, lines)`): at 80 columns that
+   is 0.1's meaning, and at 132 a program asking for 50 lines gets 132 x
+   50, not a change of width; `DESIGN-0.2.md` now says so, and a test
+   checks it.
+9. `tk_status_parts` passes over empty and NULL parts and a NULL right.
+   `tk_peek` passes over keys TK does not give (0000h) to a real key, and
+   TK's pointer follows the mouse while it is called (`mouse_poll`, which
+   keeps the wheel's steps for `tk_plat_key`); `tk_pending` agrees with
+   it.
+10. A question with more buttons than fit on one row: they go onto more
+    rows inside the box (at most 8); a press on the second row works.
+
+New, for DX 0.2's picture view: `void tk_screen_give(void)` and `void
+tk_screen_take(void)`, with `tk_plat_give` and `tk_plat_take` for the
+platforms. After `tk_screen_give` the display is as `tk_exec` leaves it
+for another program (DOS's own text mode, size, font, colours, DOS's
+text; the VGA's shapes); the program may set any mode. TK shows nothing
+and draws no pointer until `tk_screen_take`, but `tk_key`, `tk_peek` and
+`tk_pending` work. TK's critical-error handler, crash handlers and Ctrl+C
+stay; a crash or exit meanwhile sets DOS's text mode again whatever mode
+was left (`give_screen` now checks the mode and size, not only its own
+record). `tk_screen_take` takes the display back from any mode and draws
+everything. Tested on the host and the pretend DOS (the order of what is
+changed and put back, and a crash while the program has mode 13h).
+HELLO gained no demonstration: it would need code that sets a graphics
+mode, which HELLO's host build can't have in a few lines.
+
+`make test`: 417 checks, all passing (pretend DOS 68, TK 326, HELLO 23;
+392 before the review), with GNU Make 4.3 and 4.2.1 for `make`, `make
+test` and `make clean`; the cross build has no warnings.
+
+Seen in DOS (DOSBox-X, svga_s3) after the fixes: at 80x60 and 132x43 the
+pointer in the middle and at the last row and column, a click on View
+opening its menu, the file picker with its shadow off the status row;
+leaving from 132x60, then `dir`: DOS's 80x25 screen and text back. Not
+seen in DOS: `tk_screen_give` and `tk_screen_take` (HELLO has no use of
+them; DX 0.2 will be the first), DOS starting in a VESA mode, a program
+leaving another size.

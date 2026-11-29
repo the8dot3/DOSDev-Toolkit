@@ -574,7 +574,7 @@ may refuse a mode it listed. Then `size_back` leaves DOS's own size, and
 now, failed or not:
 
 ```c
-    int r = tk_plat_set_size(cols, rows);
+    r = tk_plat_set_size(cols, rows);
     tk_screen_again();
 ```
 
@@ -604,22 +604,38 @@ black becomes black on light grey, and blue becomes brown.
 The pointer is never in `tk_cells`. `tk_show` puts it on the copy that
 goes to the screen and takes it off again; so the program's drawing is
 never spoiled by it. When the mouse moves and no key is pressed, nothing
-needs drawing again: `tk_plat_key` (`TKDOS.C`) sees the move and calls
-`tk_pointer`, which writes just two cells straight to the screen
+needs drawing again: `mouse_poll` (`TKDOS.C`, called by `tk_plat_key`
+and by `tk_plat_peek`) sees the move and calls `tk_pointer`, which writes just two cells straight to the screen
 (`tk_plat_cell`), the one it leaves as the program drew it, and the one
 it reaches:
 
 ```c
-            if (row != prow || col != pcol) {
-                prow = row;            /* it moved: TK's pointer follows, two cells written */
-                pcol = col;
-                tk_pointer(row, col);
-            }
+    if (*row != prow || *col != pcol) {
+        prow = *row;                   /* it moved: TK's pointer follows, two cells written */
+        pcol = *col;
+        tk_pointer(*row, *col);
+    }
 ```
 
 When the screen is made again (a new size, after a program),
 `tk_pointer_lost` forgets where it was, and no pointer is drawn until the
 mouse says where it is. On the way out, DOS's screen goes back over it.
+
+**Giving the display to the program.** A program that shows a picture
+in a graphics mode (DX's picture view does) needs the display for a
+while, and TK must not draw on it meanwhile. `tk_screen_give` leaves the
+display as `tk_exec` leaves it for another program, DOS's own text mode;
+the program then sets any mode it likes. Until `tk_screen_take`, TK's
+`tk_show` shows nothing and no pointer is drawn, but `tk_key` still
+gives keys, so the program can wait for one. `tk_screen_take` takes the
+display back from whatever mode it is in, as after another program, and
+draws everything. If the program crashes in between, `give_screen` in
+`TKDOS.C` sees that the screen is not in DOS's mode and sets it again:
+
+```c
+    if (_farpeekb(_dos_ds, BIOS_MODE) != mode || ScreenRows() != dos_rows || ScreenCols() != dos_cols)
+        changed = 1;
+```
 
 ## 9. How to test a TK program
 
@@ -723,7 +739,7 @@ same loop as every dialog:
 static int ask_two(char *name, int nmax, char *size, int smax)
 {
     TK_Field f[2] = { { name, nmax }, { size, smax } };
-    int r = 7, c = 15, h = 10, w = 50, at = 0, k, x0, x1;
+    int h = 10, w = 50, r = (tk_rows - h) / 2, c = (tk_cols - w) / 2, at = 0, k, x0, x1;
     for (;;) {
         tk_paint();                              /* the program beneath */
         tk_frame(r, c, h, w, "New file");
