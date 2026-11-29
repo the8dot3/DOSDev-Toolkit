@@ -21,7 +21,7 @@ echo "TKDOS.C: type-checked"
 gcc $CF -I"$T/stubs" -I"$R" -o "$W/dostest" $LIB "$R/TKDOS.C" "$T/DOSMOCK.C"
 (cd "$W" && ./dostest)
 
-gcc $CF -I"$R" -I"$R/host" -o "$W/tktests" $LIB "$R/host/TKHOST.C" "$T/TKTESTS.C"
+gcc $CF -I"$R" -I"$R/host" -o "$W/tktests" $LIB "$R/host/TKHOST.C" "$T/TKTESTS.C" -lm
 "$W/tktests" "$W/files"
 
 # HELLO's tables leave out the fields they don't use, as C allows; -Wextra

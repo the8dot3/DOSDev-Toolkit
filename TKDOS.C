@@ -619,6 +619,18 @@ int tk_plat_pending(void)
     return translate(k) != TK_NONE;
 }
 
+/* The waiting key, as plat_key would give it, left in the buffer. */
+int tk_plat_peek(void)
+{
+    unsigned head = _farpeekw(_dos_ds, BIOS_KBD_HEAD), k;
+    if (head == _farpeekw(_dos_ds, BIOS_KBD_TAIL))
+        return TK_NONE;
+    k = _farpeekw(_dos_ds, 0x400 + head);
+    if ((k & 0xFF) == 0xF0 && (k >> 8))
+        k &= 0xFF00;                   /* as INT 16h AH=10h gives it */
+    return translate(k);
+}
+
 int tk_plat_key(void)
 {
     for (;;) {

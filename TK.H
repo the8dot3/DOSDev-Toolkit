@@ -17,7 +17,7 @@
 #include <stdio.h>
 #include <stddef.h>
 
-#define TK_VERSION "0.1"
+#define TK_VERSION "0.2"
 #define TK_PATH    260                 /* the longest path, with its 0, TK keeps */
 
 /* ==== keys ===================================================================== */
@@ -74,7 +74,13 @@ enum {
     TK_A_SCROLL, TK_A_MENU, TK_A_MENUHOT, TK_A_MENUSEL, TK_A_MENUSELHOT, TK_A_STATUS,
     TK_A_STATUSKEY, TK_A_DIALOG, TK_A_DIALOGFRAME, TK_A_DIALOGHOT, TK_A_INPUT, TK_A_BUTTON,
     TK_A_BUTTONSEL, TK_A_LIST, TK_A_LISTSEL, TK_A_HELP, TK_A_HELPHEAD, TK_A_ERROR, TK_A_GHOST,
-    TK_A_MARKERR, TK_A_MARKWARN, TK_A_COUNT
+    TK_A_MARKERR, TK_A_MARKWARN,
+    /* New in 0.2, after the roles above so they keep DE's and DS's numbers:
+     * three colours for marking data in a window (a program's fields, its
+     * kinds of value), on the window's background, each at least 3:1 on
+     * it and plainly unlike text and the others, in every theme. */
+    TK_A_MARK1, TK_A_MARK2, TK_A_MARK3,
+    TK_A_COUNT
 };
 extern unsigned char tk_attr[TK_A_COUNT];
 /* The themes: 0 follows DOSDev (DOSDEV_PALETTE, if DOSDev set it, else
@@ -123,6 +129,10 @@ void tk_shadow(int r, int c, int h, int w);         /* dims the cells right of a
  * the focus), its title in the top edge in TK_A_TITLE, the inside in
  * TK_A_TEXT. The inside is r + 1 to r + h - 2, c + 1 to c + w - 2. */
 void tk_window(int r, int c, int h, int w, const char *title, int focus);
+/* A text in the same window's bottom edge, centred, in TK_A_TITLE, as the
+ * title is in the top edge: draw it after tk_window. A text longer than
+ * w - 4 is cut. */
+void tk_window_foot(int r, int c, int h, int w, const char *text);
 /* Show the cells on the screen, and the cursor at row, col: cursor 0
  * hidden, 1 a line, 2 a block. Only what changed is written. */
 void tk_show(int row, int col, int cursor);
@@ -243,13 +253,33 @@ void tk_paint(void);
  * of the key row is returned as that item's key. */
 int  tk_key(void);
 int  tk_pending(void);                 /* 1 if a key is waiting already */
-/* What tk_run does with one key: the menus first (F10, Alt and a title's
- * letter, a press on the bar), then the program's key, then the keys of
- * the menus' items (of those shown). Returns 1 if something used it. */
+/* The key that is waiting, left waiting (the next tk_key returns it), or
+ * TK_NONE if none is. A long job can look for Esc this way without taking
+ * the other keys typed meanwhile:
+ *     if (tk_peek() == TK_ESC) { tk_key(); ...stop... }
+ * Mouse events are not seen by it. */
+int  tk_peek(void);
+/* What tk_run does with one key, in this order:
+ *   1. the menus: F10, Alt and a title's letter, a press on the bar;
+ *   2. an item's key that is an F key, or has Ctrl or Alt (an
+ *      "accelerator"): that item's command;
+ *   3. the program's key function;
+ *   4. an item's other key (Enter, Del, a character): its command.
+ * Only shown items count. So the program's key function can't switch off
+ * F1 or Alt+X, however many keys it takes; and it sees Enter or Del
+ * before an item with that key does, so a list can have Enter while File
+ * > Open shows it too. To take an F key for itself in some state, a
+ * program hides that item then (its shown hook). Returns 1 if something
+ * used the key. */
 int  tk_handle(int k);
 /* The status row: left from column 1, right ending one column from the
  * edge. The left one is cut so it never covers the right one. */
 void tk_status(const char *left, const char *right);
+/* The status row from parts: parts[0] to parts[n - 1] from column 1, two
+ * spaces apart, most important first, and right as tk_status puts it.
+ * When they do not all fit, the last parts are dropped, whole, until the
+ * rest do; a first part longer than the room is cut. */
+void tk_status_parts(const char *const *parts, int n, const char *right);
 /* 25 or 50 lines (on a VGA): returns how many the screen has now (as
  * before if it can't). The cells are made again, and the shapes given
  * again; the program should draw everything. */
@@ -347,6 +377,8 @@ int  tk_field_key(TK_Field *f, int k);
  * not the list's, TK_USED if the list used it, TK_CHOSEN for Enter or a
  * double press on a row whose first press was the list's own. */
 typedef struct { int n, cur, top, own_press, r, c, h, w; } TK_List;
+/* label may give each row's text in one static buffer of its own: TK
+ * draws a label before it asks for the next one. */
 enum { TK_USED = 1, TK_CHOSEN = 2 };
 void tk_list_draw(TK_List *l, int r, int c, int h, int w, const char *(*label)(int i, void *ctx), void *ctx,
                   int focus);
@@ -439,6 +471,7 @@ int  tk_plat_cols(void);
 void tk_plat_show(const unsigned short *cells, int row, int col, int cursor);
 int  tk_plat_key(void);                /* waits for a key or a mouse event (tk_mouse) */
 int  tk_plat_pending(void);            /* 1 if a key is waiting */
+int  tk_plat_peek(void);               /* that key, not taken, or TK_NONE */
 long tk_plat_ms(void);                 /* a clock in milliseconds (DOS: in 55 ms steps) */
 /* The 16 text colours as these R, G, B values (8-bit, colour 0 first);
  * NULL puts back the colours the platform found. */

@@ -4,6 +4,7 @@
  *   tktests WORKDIR       (tests/run.sh gives it a scratch folder) */
 #include <signal.h>
 #include <stdio.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/resource.h>
@@ -16,8 +17,8 @@
 /* A menu bar of three menus, a key row, and handlers that note what they
  * were given. View's Wrap item is ticked when wrap_on is set; its Secret
  * item is shown only when secret_on is set. */
-enum { C_OPEN = 1, C_SAVE, C_EXIT, C_WRAP, C_SECRET, C_MANUAL, C_ABOUT };
-static int wrap_on, secret_on, f5_on, grab_f3, draws;
+enum { C_OPEN = 1, C_SAVE, C_EXIT, C_WRAP, C_SECRET, C_MANUAL, C_ABOUT, C_DELETE };
+static int wrap_on, secret_on, f5_on, grab_all, draws;
 static int cmds[64], ncmds, seen[256], nseen;
 
 static int is_wrap(int cmd) { (void)cmd; return wrap_on; }
@@ -29,7 +30,8 @@ static const TK_Item m_file[] = {
     { "E~x~it", "Alt+X", TK_ALT | 'X', C_EXIT, NULL, NULL }, TK_MENU_END
 };
 static const TK_Item m_view[] = {
-    { "~W~rap lines", "", 0, C_WRAP, is_wrap, NULL }, { "S~e~cret", "F7", TK_F7, C_SECRET, NULL, is_secret }, TK_MENU_END
+    { "~W~rap lines", "", 0, C_WRAP, is_wrap, NULL }, { "S~e~cret", "F7", TK_F7, C_SECRET, NULL, is_secret },
+    { "~D~elete", "Del", TK_DEL, C_DELETE, NULL, NULL }, TK_MENU_END
 };
 static const TK_Item m_help[] = {
     { "~M~anual", "F1", TK_F1, C_MANUAL, NULL, NULL }, { "~A~bout", "", 0, C_ABOUT, NULL, NULL }, TK_MENU_END
@@ -61,13 +63,11 @@ static int app_key(int k)
 {
     if (nseen < 256)
         seen[nseen++] = k;
-    if (k == TK_F3 && grab_f3)
-        return 1;
     if (k == 'q') {
         tk_quit();
         return 1;
     }
-    return 0;
+    return grab_all;                   /* 1: a part that answers 1 for every key, as DX's panel did */
 }
 
 static const TK_App app = { menus, keyrow, app_draw, app_command, app_key };
@@ -77,7 +77,7 @@ static const TK_App app = { menus, keyrow, app_draw, app_command, app_key };
 static void fresh(void)
 {
     t_reset();
-    wrap_on = secret_on = f5_on = grab_f3 = draws = ncmds = nseen = 0;
+    wrap_on = secret_on = f5_on = grab_all = draws = ncmds = nseen = 0;
     t_rows = 25;
     t_cols = 80;
 }
@@ -323,8 +323,8 @@ static void test_start(void)
     CHECK(t_dones == 0, "tk_done before tk_init does nothing");
     fresh();
     run_app("abc<Down><F12><Alt-X>");
-    CHECK(t_extra == 0 && nseen == 6 && seen[0] == 'a' && seen[3] == TK_DOWN && seen[4] == TK_F12,
-          "the program gets the keys that are not the menus'");
+    CHECK(t_extra == 0 && nseen == 5 && seen[0] == 'a' && seen[3] == TK_DOWN && seen[4] == TK_F12,
+          "the program gets the keys that are not the menus' (Alt+X is File > Exit's, so not given to it)");
     fresh();
     t_init_fail = 1;
     h0 = signal(SIGSEGV, SIG_DFL);
@@ -438,7 +438,7 @@ static void test_key_and_mouse(void)
     t_mouse(TK_PRESS, 24, col + 1);
     t_mouse(TK_RELEASE, 24, col + 1);
     run_app("<Alt-X>");
-    CHECK(ncmds == 2 && cmds[0] == C_OPEN && seen[0] == TK_F3, "a press on F3 Open in the key row is F3, so File > Open");
+    CHECK(ncmds == 2 && cmds[0] == C_OPEN && nseen == 1 && seen[0] == TK_MOUSE, "a press on F3 Open in the key row is F3, so File > Open");
     fresh();
     t_mouse(TK_PRESS, 24, col + 1);
     t_mouse(TK_PRESS, 24, col + 1);
@@ -449,9 +449,13 @@ static void test_key_and_mouse(void)
     run_app("<Alt-X>");
     CHECK(ncmds == 1 && seen[0] == TK_MOUSE, "a press on the key row past its items is a plain mouse event");
     fresh();
-    grab_f3 = 1;
-    run_app("<F3><Alt-X>");
-    CHECK(ncmds == 1 && cmds[0] == C_EXIT && seen[0] == TK_F3, "the program sees a key before the menus' item keys");
+    grab_all = 1;
+    run_app("<F3><Del><Alt-X>");
+    CHECK(ncmds == 2 && cmds[0] == C_OPEN && cmds[1] == C_EXIT && nseen == 1 && seen[0] == TK_DEL,
+          "an item's F key and Alt key come before the program's key function, which can't switch them off; its Del goes to the program first");
+    fresh();
+    run_app("<Del><Alt-X>");
+    CHECK(ncmds == 2 && cmds[0] == C_DELETE && seen[0] == TK_DEL, "...and to the item when the program does not use them");
     fresh();
     run_app("<F7><Alt-X>");
     CHECK(ncmds == 1 && seen[0] == TK_F7, "an item that isn't shown: its key does nothing");
@@ -1635,6 +1639,181 @@ static void test_own_loop(void)
     tk_done();
 }
 
+/* ---- TK 0.2: what DX found ----------------------------------------------------------- */
+
+static void test_peek(void)
+{
+    puts("Looking at a key without taking it");
+    fresh();
+    tk_init(&app);
+    t_batch = 1;
+    t_keys("x<Esc>");
+    CHECK(tk_peek() == 'x' && tk_peek() == 'x' && t_kpos == 0, "tk_peek: the waiting key, left waiting");
+    CHECK(tk_key() == 'x' && tk_peek() == TK_ESC && tk_key() == TK_ESC, "...tk_key then takes it");
+    CHECK(tk_peek() == TK_NONE, "...and with none waiting: TK_NONE");
+    t_keys("<Snap>y");
+    CHECK(tk_peek() == 'y', "(the script's own keys are passed over)");
+    tk_key();
+    t_batch = 0;
+    t_keys("z");
+    CHECK(tk_peek() == TK_NONE, "keys not yet typed are not waiting");
+    t_nkeys = t_kpos = t_extra = 0;
+    tk_done();
+}
+
+static void test_status_parts(void)
+{
+    static const char *const parts[] = { "Offset 1F (31)", "Byte 41 (65) 'A'", "16-bit 16961", "32-bit 1145258561" };
+    static const char *const wide[] = { "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "BBBBBBBBBBBBBBBBBBBB", "CCCCCCCCCC", "DDDD" };
+    int c;
+    puts("The status row in parts");
+    open_screen();
+    tk_paint();
+    tk_status_parts(parts, 4, "F1 Help");
+    tk_show(0, 0, 0);
+    c = t_col(23, "Offset");
+    CHECK(c == 1 && t_col(23, "Byte") == 1 + 14 + 2 && t_has(23, "32-bit 1145258561") && t_col(23, "F1 Help") == 79 - 7,
+          "parts from column 1, two spaces apart, and the right part as tk_status puts it");
+    tk_status_parts(wide, 4, "right side");
+    tk_show(0, 0, 0);
+    CHECK(t_has(23, "AAAA") && t_has(23, "BBBB") && !t_has(23, "CCC") && !t_has(23, "DDD") && t_has(23, "right side"),
+          "parts that don't fit are dropped whole, the last first, though a later one would fit alone");
+    tk_status_parts(wide, 1, "");
+    tk_show(0, 0, 0);
+    CHECK(t_has(23, "AAAA") && t_attr(23, 0) == tk_attr[TK_A_STATUS], "...one part, no right part");
+    tk_status_parts(NULL, 0, "only right");
+    tk_show(0, 0, 0);
+    CHECK(t_col(23, "only right") == 79 - 10, "...no parts at all");
+    close_screen();
+    fresh();
+    t_cols = 132;
+    tk_init(&app);
+    tk_paint();
+    tk_status_parts(wide, 4, "right side");
+    tk_show(0, 0, 0);
+    CHECK(t_has(23, "CCCC") && t_has(23, "DDDD"), "at 132 columns, more of them fit");
+    close_screen();
+}
+
+static void test_window_foot(void)
+{
+    int c;
+    char longer[100];
+    puts("A window's foot");
+    open_screen();
+    tk_paint();
+    tk_window(2, 10, 10, 40, "Top", 1);
+    tk_window_foot(2, 10, 10, 40, "Field: x");
+    tk_show(0, 0, 0);
+    c = t_col(11, " Field: x ");
+    CHECK(c > 10 && c + 10 < 50 && t_attr(11, c + 1) == tk_attr[TK_A_TITLE] && t_char(11, 10) == TK_CH_BLL
+          && t_char(11, 49) == TK_CH_BRR && abs((c - 10) - (49 - (c + 9))) <= 1,
+          "tk_window_foot: the text in the bottom edge, centred, in the title's colour, the corners kept");
+    memset(longer, 'L', 99);
+    longer[99] = 0;
+    tk_window_foot(2, 10, 10, 40, longer);
+    tk_show(0, 0, 0);
+    CHECK(t_char(11, 10) == TK_CH_BLL && t_char(11, 11) != 'L' && t_char(11, 48) != 'L' && t_has(11, "LLL"),
+          "...a text too long is cut, inside the corners");
+    close_screen();
+}
+
+/* WCAG 2's contrast ratio, and CIE76's colour difference, as DE's tests
+ * measure its syntax colours. */
+static double lin(int v)
+{
+    double c = v / 255.0;
+    return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
+}
+
+static double lum(const unsigned char *c)
+{
+    return 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
+}
+
+static double contrast(const unsigned char *a, const unsigned char *b)
+{
+    double x = lum(a), y = lum(b);
+    return x > y ? (x + 0.05) / (y + 0.05) : (y + 0.05) / (x + 0.05);
+}
+
+static void lab(const unsigned char *c, double *out)
+{
+    double r = lin(c[0]), g = lin(c[1]), b = lin(c[2]), v[3];
+    int i;
+    v[0] = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047;
+    v[1] = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    v[2] = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883;
+    for (i = 0; i < 3; i++)
+        v[i] = v[i] > 0.008856 ? cbrt(v[i]) : 7.787 * v[i] + 16.0 / 116;
+    out[0] = 116 * v[1] - 16;
+    out[1] = 500 * (v[0] - v[1]);
+    out[2] = 200 * (v[1] - v[2]);
+}
+
+static double delta_e(const unsigned char *a, const unsigned char *b)
+{
+    double x[3], y[3];
+    lab(a, x);
+    lab(b, y);
+    return sqrt((x[0] - y[0]) * (x[0] - y[0]) + (x[1] - y[1]) * (x[1] - y[1]) + (x[2] - y[2]) * (x[2] - y[2]));
+}
+
+static void test_mark_roles(void)
+{
+    static const unsigned char cga[48] = {
+        0, 0, 0, 0, 0, 170, 0, 170, 0, 0, 170, 170, 170, 0, 0, 170, 0, 170, 170, 85, 0, 170, 170, 170,
+        85, 85, 85, 85, 85, 255, 85, 255, 85, 85, 255, 255, 255, 85, 85, 255, 85, 255, 255, 255, 85, 255, 255, 255 };
+    static const int roles[] = { TK_A_TEXT, TK_A_MARK1, TK_A_MARK2, TK_A_MARK3 };
+    static const char *const pal_name[] = { "Borland blue", "Midnight", "Paper", "Solar" };
+    int t, i, j, low = 0, alike = 0, same_bg = 1;
+    double worst = 99, worst_d = 999;
+    puts("Roles for marking data: contrast on every palette");
+    open_screen();
+    for (t = 1; t <= 4; t++) {
+        const unsigned char *pal;
+        tk_theme_set(t);
+        pal = t == 1 ? cga : t_pal;
+        for (i = 0; i < 4; i++) {
+            int a = tk_attr[roles[i]];
+            double k = contrast(pal + 3 * (a & 15), pal + 3 * (a >> 4));
+            if ((a >> 4) != (tk_attr[TK_A_TEXT] >> 4))
+                same_bg = 0;
+            if (k < worst)
+                worst = k;
+            if (k < 3.0) {
+                low++;
+                printf("        %s: role %d is %.2f:1 on its background\n", pal_name[t - 1], roles[i], k);
+            }
+            for (j = 0; j < i; j++) {
+                double d = delta_e(pal + 3 * (a & 15), pal + 3 * (tk_attr[roles[j]] & 15));
+                if (d < worst_d)
+                    worst_d = d;
+                if (d < 15) {
+                    alike++;
+                    printf("        %s: roles %d and %d look alike (%.1f)\n", pal_name[t - 1], roles[i], roles[j], d);
+                }
+            }
+        }
+    }
+    printf("        (lowest contrast %.2f:1, lowest difference %.1f)\n", worst, worst_d);
+    CHECK(TK_A_MARK1 > TK_A_MARKWARN && TK_A_MARK3 == TK_A_COUNT - 1, "TK_A_MARK1 to 3 come after 0.1's roles, which keep their numbers");
+    CHECK(same_bg, "...on the window's background, so they mark text inside a window");
+    CHECK(low == 0, "...each at least 3:1 on it (WCAG, large text), on all four palettes");
+    CHECK(alike == 0, "...and each differs from text and from the others by 15 or more (CIE76)");
+    tk_theme_set(0);
+    close_screen();
+}
+
+static void test_reset_size(void)
+{
+    puts("t_reset");
+    t_rows = 50;
+    t_cols = 132;
+    t_reset();
+    CHECK(t_rows == 25 && t_cols == 80, "t_reset puts the stand-in screen back to 80 x 25");
+}
+
 /* ---- main ------------------------------------------------------------------------------ */
 
 int main(int argc, char **argv)
@@ -1678,6 +1857,11 @@ int main(int argc, char **argv)
     test_paging();
     test_shell_flag();
     test_own_loop();
+    test_peek();
+    test_status_parts();
+    test_window_foot();
+    test_mark_roles();
+    test_reset_size();
     printf("\nTK: %d passed, %d failed\n", t_passes, t_fails);
     return t_fails != 0;
 }

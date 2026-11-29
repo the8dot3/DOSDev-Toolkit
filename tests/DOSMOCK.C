@@ -347,6 +347,10 @@ static void test_keys(void)
     }
     khead = ktail = 0;
     CHECK(!tk_plat_pending(), "no key waiting: tk_plat_pending says 0");
+    key_in(0x011B);
+    CHECK(tk_plat_peek() == TK_ESC && tk_plat_peek() == TK_ESC && khead == 0, "tk_plat_peek: Esc, left in the BIOS's buffer");
+    CHECK(tk_plat_key() == TK_ESC && tk_plat_peek() == TK_NONE, "...then taken by tk_plat_key; none left: TK_NONE");
+    khead = ktail = 0;
     key_in(0x0000);                    /* what the BIOS puts in its buffer for Ctrl+Break */
     CHECK(!tk_plat_pending(), "Ctrl+Break (0000h from the BIOS): not a key TK gives, so not pending");
     key_in(0x1E61);

@@ -145,6 +145,8 @@ void t_reset(void)
     t_chdir_last[0] = 0;
     t_run_hook = NULL;
     t_rename_fail = 0;
+    t_rows = 25;
+    t_cols = 80;
     t_ms += 1000;
     memset(t_screen, 0, sizeof t_screen);
     memset(t_snap, 0, sizeof t_snap);
@@ -232,6 +234,18 @@ int tk_plat_cols(void) { return t_cols; }
 long tk_plat_ms(void) { return t_ms += 50; }
 
 int tk_plat_pending(void) { return t_batch && t_kpos < t_nkeys; }
+
+/* The next key in the queue, past the script's own, if it is waiting;
+ * a mouse event is not a key it can see. */
+int tk_plat_peek(void)
+{
+    int i = t_kpos;
+    if (!t_batch)
+        return TK_NONE;
+    while (i < t_nkeys && (keyq[i] == T_SNAP || keyq[i] == T_WAIT))
+        i += keyq[i] == T_WAIT ? 2 : 1;
+    return i < t_nkeys && keyq[i] != TK_MOUSE ? keyq[i] : TK_NONE;
+}
 
 void tk_plat_show(const unsigned short *cells, int row, int col, int cursor)
 {
