@@ -7,7 +7,7 @@
 #include "TK.H"
 
 /* The commands: what the menus' items do. Any numbers above 0. */
-enum { CMD_OPEN = 1, CMD_EXIT, CMD_MANUAL, CMD_ABOUT };
+enum { CMD_OPEN = 1, CMD_EXIT, CMD_SIZE, CMD_MANUAL, CMD_ABOUT };
 
 /* The menu bar, as data: each item's label (~ marks its letter), the key
  * shown at its right, that key, and its command. */
@@ -17,12 +17,13 @@ static const TK_Item file_menu[] = {
     { "E~x~it", "Alt+X", TK_ALT | 'X', CMD_EXIT },
     TK_MENU_END
 };
+static const TK_Item view_menu[] = { { "Screen ~s~ize...", "", 0, CMD_SIZE }, TK_MENU_END };
 static const TK_Item help_menu[] = {
     { "~M~anual", "F1", TK_F1, CMD_MANUAL },
     { "~A~bout", "", 0, CMD_ABOUT },
     TK_MENU_END
 };
-static const TK_Menu menus[] = { { "~F~ile", file_menu }, { "~H~elp", help_menu }, { NULL } };
+static const TK_Menu menus[] = { { "~F~ile", file_menu }, { "~V~iew", view_menu }, { "~H~elp", help_menu }, { NULL } };
 
 /* The key row at the bottom: each key, and what it does. */
 static const TK_KeyItem key_row[] = {
@@ -87,6 +88,8 @@ static void command(int cmd)
         show_size(path, e.size);
     if (cmd == CMD_EXIT)
         tk_quit();
+    if (cmd == CMD_SIZE)
+        tk_pick_size();                /* the sizes this display has: TK does the rest */
     if (cmd == CMD_MANUAL)
         tk_manual(manual, NULL);
     if (cmd == CMD_ABOUT)

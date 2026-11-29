@@ -73,7 +73,7 @@ int main(int argc, char **argv)
     t_reset();
     st = hello_in("D/PROJ", "<Alt-X>");
     CHECK(st == 0 && t_inits == 1 && t_dones == 1, "Alt+X leaves, with status 0, the screen given back");
-    CHECK(t_has(0, " File  Help ") && t_attr(0, 1) == tk_attr[TK_A_MENUHOT], "the menu bar: File and Help");
+    CHECK(t_has(0, " File  View  Help ") && t_attr(0, 1) == tk_attr[TK_A_MENUHOT], "the menu bar: File, View and Help");
     CHECK(t_char(1, 0) == TK_CH_TLL && t_has(1, " D:\\PROJ ") && t_char(22, 79) == TK_CH_BRR,
           "a window over the desktop, the folder's path as its title");
     r = t_find(" GFX.C");
@@ -124,6 +124,15 @@ int main(int argc, char **argv)
     hello_in("D/PROJ", "<Alt-H>a<Snap>\n<Alt-X>");
     CHECK(t_snap_has(" About HELLO ") && t_snap_has("DOSDev Toolkit"), "Help > About says what HELLO is");
 
+    t_reset();
+    hello_in("D/PROJ", "<Alt-V><Snap><Esc><Alt-X>");
+    CHECK(t_has(0, " File  View  Help ") && t_snap_has("Screen size..."), "View > Screen size...");
+    t_reset();
+    hello_in("D/PROJ", "<Alt-V>s<End>\n<Snap><Alt-X>");
+    /* the screen kept by <Snap> was 132 x 60: its cells, 132 to a row */
+    CHECK((t_snap[1 * 132 + 131] & 0xFF) == TK_CH_TRR && (t_snap[57 * 132 + 131] & 0xFF) == TK_CH_BRR
+          && (t_snap[59 * 132 + 1] & 0xFF) == 'F', "...132 x 60 chosen: the window and the rows across the new screen");
+    CHECK(t_rows == 25 && t_cols == 80, "...and DOS's 80 x 25 back when HELLO ends");
     t_reset();
     hello_in("E", "\n<Alt-X>");
     CHECK(t_has(23, "No files here.") && t_extra == 0, "an empty folder: the status row says so, and Enter does nothing");
