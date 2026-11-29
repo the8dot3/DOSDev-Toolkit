@@ -93,7 +93,7 @@ static void command(int cmd)
     if (cmd == CMD_MANUAL)
         tk_manual(manual, NULL);
     if (cmd == CMD_ABOUT)
-        tk_message("About HELLO", "HELLO 0.2, the first example of the DOSDev Toolkit.");
+        tk_message("About HELLO", "HELLO 0.3, the first example of the DOSDev Toolkit.");
 }
 
 /* Any other key: the list's, and Enter (or a double press) on a file. */
@@ -108,12 +108,15 @@ static int key(int k)
 int main(void)
 {
     static const TK_App app = { menus, key_row, draw, command, key };
+    int cols, rows;
     tk_cwd(folder);
     read_folder();
     if (tk_init(&app)) {
         fputs("HELLO needs a text screen of at least 80 columns and 25 rows.\n", stderr);
         return 1;
     }
+    if (!tk_size_default(&cols, &rows))  /* DOSDev's screen size, if it set one */
+        tk_set_size(cols, rows);
     tk_run();                          /* until tk_quit */
     tk_done();
     return 0;                          /* DOS frees the program's memory */

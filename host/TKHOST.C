@@ -9,7 +9,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
+#include <utime.h>
 #include "TKTEST.H"
 
 int t_passes, t_fails;
@@ -397,6 +399,10 @@ int tk_plat_set_size(int cols, int rows)
     TK_Size v[16];
     int n = tk_plat_sizes(v, 16), i, ok = -1;
     t_lines_calls++;
+    if (!cols && !rows) {              /* DOS's own */
+        cols = dos_cols;
+        rows = dos_rows;
+    }
     for (i = 0; i < n; i++)
         if (v[i].rows == rows && v[i].cols == cols)
             ok = 0;
@@ -546,6 +552,99 @@ int tk_plat_rename(const char *from, const char *to)
         return -1;
     }
     return t_host(from, p, sizeof p) || t_host(to, q, sizeof q) || rename(p, q) ? -1 : 0;
+}
+
+/* ---- the file work's calls ---------------------------------------------------- */
+
+long long t_free = -1;
+int t_lfn = 1, t_true_name_off;
+char t_path[1024];
+
+int tk_plat_mkdir(const char *path)
+{
+    char p[TK_PATH + 64];
+    return t_host(path, p, sizeof p) || mkdir(p, 0777) ? -1 : 0;
+}
+
+int tk_plat_rmdir(const char *path)
+{
+    char p[TK_PATH + 64];
+    return t_host(path, p, sizeof p) || rmdir(p) ? -1 : 0;
+}
+
+int tk_plat_set_time(const char *path, long mtime)
+{
+    char p[TK_PATH + 64];
+    struct utimbuf u;
+    u.actime = u.modtime = (time_t)mtime;
+    return t_host(path, p, sizeof p) || utime(p, &u) ? -1 : 0;
+}
+
+/* Read-only is "nobody may write"; hidden is a name's dot, so it can't be
+ * set here; system has no meaning on the host. */
+int tk_plat_set_attr(const char *path, int a)
+{
+    char p[TK_PATH + 64];
+    struct stat st;
+    if (t_host(path, p, sizeof p) || stat(p, &st))
+        return -1;
+    return chmod(p, (a & TK_FA_RDONLY) ? (st.st_mode & 07555) : (st.st_mode | 0200)) ? -1 : 0;
+}
+
+long long tk_plat_free(const char *path)
+{
+    (void)path;
+    return t_free;
+}
+
+int tk_plat_long_names(const char *path)
+{
+    (void)path;
+    return t_lfn;
+}
+
+/* The host's own full name for the path, through realpath: links and
+ * "..", followed. */
+int tk_plat_true_name(const char *path, char *out)
+{
+    char p[TK_PATH + 64], r[4096];
+    if (t_true_name_off || t_host(path, p, sizeof p) || !realpath(p, r) || strlen(r) >= TK_PATH)
+        return -1;
+    memcpy(out, r, strlen(r) + 1);
+    return 0;
+}
+
+/* The current folder on the drive the process is in; a root on others. */
+void tk_plat_drive_dir(int letter, char *out)
+{
+    tk_plat_cwd(out);
+    if (toupper((unsigned char)out[0]) != toupper(letter))
+        snprintf(out, TK_PATH, "%c:\\", toupper(letter));
+}
+
+int tk_plat_which(const char *program, char *out)
+{
+    static const char *const exts[] = { ".COM", ".EXE", ".BAT" };
+    const char *s = t_path;
+    while (*s) {
+        const char *end = strchr(s, ';');
+        int n = end ? (int)(end - s) : (int)strlen(s), i;
+        for (i = 0; i < 3 && n > 0 && n < TK_PATH - 20; i++) {
+            char d[TK_PATH], name[TK_PATH], p[TK_PATH], h[TK_PATH + 64];
+            struct stat st;
+            snprintf(d, sizeof d, "%.*s", n, s);
+            snprintf(name, sizeof name, "%.200s%s", program, exts[i]);
+            if (tk_join(d, name, p))
+                continue;
+            if (!t_host(p, h, sizeof h) && !stat(h, &st) && S_ISREG(st.st_mode)) {
+                snprintf(out, TK_PATH, "%s", p);
+                return 1;
+            }
+        }
+        s += end ? n + 1 : n;
+    }
+    out[0] = 0;
+    return 0;
 }
 
 /* ---- running programs ------------------------------------------------------------ */

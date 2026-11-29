@@ -30,6 +30,9 @@
 #include <sys/exceptn.h>
 #include <sys/farptr.h>
 #include <sys/movedata.h>
+#include <sys/vfs.h>
+#include <stdarg.h>
+#include <io.h>
 #include "TK.H"
 
 static int passes, fails;
@@ -276,6 +279,41 @@ int __dpmi_int(int vec, __dpmi_regs *r)
         r->x.ax = khead < ktail ? keyq[khead++] : 0;
     } else if (vec == 0x21 && r->h.ah == 0x36)
         r->x.ax = 1;
+    return 0;
+}
+
+/* The file work's calls: DOS's attribute bits, the free space, long and
+ * true names, as a test sets them. */
+static int m_attr = 0x20, m_lfn = 1;
+static long long m_free = 5000000;
+int _chmod(const char *path, int func, ...)
+{
+    (void)path;
+    if (func == 1) {
+        va_list ap;
+        va_start(ap, func);
+        m_attr = va_arg(ap, int);
+        va_end(ap);
+        note("chmod");
+    }
+    return m_attr;
+}
+char _use_lfn(const char *path) { (void)path; return (char)m_lfn; }
+char *_truename_sfn(const char *path, char *out)
+{
+    if (strchr(path, '?'))
+        return NULL;
+    snprintf(out, FILENAME_MAX, "D:\\TRUE\\%s", path + 3);
+    return out;
+}
+int statfs(const char *path, struct statfs *st)
+{
+    (void)path;
+    memset(st, 0, sizeof *st);
+    if (m_free < 0)
+        return -1;
+    st->f_bsize = 512;
+    st->f_bavail = m_free / 512;
     return 0;
 }
 
@@ -634,6 +672,29 @@ static void test_review(void)
     CHECK(at("mode", 0) >= 0 && m_mode == 3, "...and tk_done then, the same");
 }
 
+
+static void test_file_calls(void)
+{
+    char out[TK_PATH];
+    puts("TKDOS.C: the file work's calls");
+    fresh();
+    m_attr = 0x21;                     /* archive and read-only */
+    clear_log();
+    CHECK(tk_plat_set_attr("D:\\X.TXT", TK_FA_HIDDEN | TK_FA_SYSTEM) == 0 && m_attr == 0x26 && count("chmod") == 1,
+          "tk_plat_set_attr: DOS's hidden and system bits set, read-only cleared, the archive bit kept");
+    m_free = 5000000;
+    CHECK(tk_plat_free("D:\\X") == 5000000 - 5000000 % 512, "tk_plat_free: from statfs");
+    m_free = -1;
+    CHECK(tk_plat_free("D:\\X") == -1, "...-1 if DOS can't say");
+    m_lfn = 0;
+    CHECK(tk_plat_long_names("D:\\") == 0, "tk_plat_long_names: as DJGPP says");
+    m_lfn = 1;
+    CHECK(tk_plat_true_name("D:\\MYPROJ~1", out) == 0 && !strcmp(out, "D:\\TRUE\\MYPROJ~1"), "tk_plat_true_name: DOS's own name");
+    CHECK(tk_plat_true_name("D:\\?", out) == -1, "...-1 where DOS has none");
+    unsetenv("PATH");
+    CHECK(tk_plat_which("TOOL", out) == 0 && !out[0], "tk_plat_which: no PATH, nothing found");
+}
+
 static void test_keys(void)
 {
     static const struct { unsigned short bios; int key; const char *what; } v[] = {
@@ -731,6 +792,7 @@ int main(void)
     test_sizes();
     test_pointer();
     test_review();
+    test_file_calls();
     test_through_tk();
     printf("\nTKDOS.C: %d passed, %d failed\n", passes, fails);
     return fails != 0;

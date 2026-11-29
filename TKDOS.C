@@ -18,11 +18,14 @@
 #include <dir.h>
 #include <dpmi.h>
 #include <go32.h>
+#include <io.h>
 #include <limits.h>
 #include <pc.h>
 #include <sys/farptr.h>
 #include <sys/movedata.h>
 #include <sys/stat.h>
+#include <sys/vfs.h>
+#include <utime.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -536,6 +539,10 @@ int tk_plat_set_size(int c, int r)
     int i, ok = -1;
     if (nfound < 0)
         find_sizes();
+    if (!c && !r) {                    /* DOS's own */
+        c = dos_cols;
+        r = dos_rows;
+    }
     for (i = 0; i < nfound; i++)
         if (found[i].rows == r && found[i].cols == c)
             ok = 0;
@@ -1176,3 +1183,92 @@ int tk_plat_stat(const char *path, TK_Entry *e)
 FILE *tk_plat_fopen(const char *path, const char *how) { return fopen(path, how); }
 int tk_plat_remove(const char *path) { return remove(path) ? -1 : 0; }
 int tk_plat_rename(const char *from, const char *to) { return rename(from, to) ? -1 : 0; }
+
+/* ---- the file work's calls (DS's, from its DOS.C) ----------------------------------- */
+
+int tk_plat_mkdir(const char *path) { return mkdir(path, 0777) ? -1 : 0; }
+int tk_plat_rmdir(const char *path) { return rmdir(path) ? -1 : 0; }
+
+int tk_plat_set_time(const char *path, long mtime)
+{
+    struct utimbuf u;
+    u.actime = u.modtime = (time_t)mtime;
+    return utime(path, &u) ? -1 : 0;
+}
+
+/* DOS's read-only, hidden and system bits; the archive bit (and a
+ * folder's) are kept as they are. */
+int tk_plat_set_attr(const char *path, int a)
+{
+    int now = _chmod(path, 0);
+    if (now < 0)
+        return -1;
+    now &= ~(DOS_RDONLY | DOS_HIDDEN | DOS_SYSTEM | DOS_DIREC);
+    now |= (a & TK_FA_RDONLY ? DOS_RDONLY : 0) | (a & TK_FA_HIDDEN ? DOS_HIDDEN : 0) | (a & TK_FA_SYSTEM ? DOS_SYSTEM : 0);
+    return _chmod(path, 1, now) < 0 ? -1 : 0;
+}
+
+/* statfs asks DOS (with FAT32's call where there is one). */
+long long tk_plat_free(const char *path)
+{
+    struct statfs st;
+    char root[4];
+    snprintf(root, sizeof root, "%c:\\", path[0]);
+    if (statfs(root, &st) || st.f_bsize <= 0)
+        return -1;
+    return (long long)st.f_bavail * st.f_bsize;
+}
+
+int tk_plat_long_names(const char *path)
+{
+    return _use_lfn(path) != 0;
+}
+
+/* The drive's own name for a path: _truename_sfn follows SUBST and JOIN
+ * and gives the short names, so "D:\MY PROJECTS" and "D:\MYPROJ~1" are
+ * one. Only a path that exists has one. */
+int tk_plat_true_name(const char *path, char *out)
+{
+    char buf[FILENAME_MAX + 1];
+    if (!_truename_sfn(path, buf) || strlen(buf) >= TK_PATH)
+        return -1;
+    memcpy(out, buf, strlen(buf) + 1);
+    return 0;
+}
+
+void tk_plat_drive_dir(int letter, char *out)
+{
+    char in[4];
+    in[0] = (char)letter;
+    in[1] = ':';
+    in[2] = '.';
+    in[3] = 0;
+    fixed(in, out);
+}
+
+int tk_plat_which(const char *program, char *out)
+{
+    static const char *const exts[] = { ".COM", ".EXE", ".BAT" };
+    const char *s = getenv("PATH");
+    char d[TK_PATH], name[TK_PATH], p[TK_PATH];
+    int i;
+    out[0] = 0;
+    if (!s)
+        return 0;
+    while (*s) {
+        const char *end = strchr(s, ';');
+        int n = end ? (int)(end - s) : (int)strlen(s);
+        if (n > 0 && n < TK_PATH - 20) {
+            snprintf(d, sizeof d, "%.*s", n, s);
+            for (i = 0; i < 3; i++) {
+                snprintf(name, sizeof name, "%.200s%s", program, exts[i]);
+                if (!tk_join(d, name, p) && !access(p, F_OK)) {
+                    snprintf(out, TK_PATH, "%s", p);
+                    return 1;
+                }
+            }
+        }
+        s += end ? n + 1 : n;
+    }
+    return 0;
+}

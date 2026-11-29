@@ -13,7 +13,7 @@
 #include "TK.H"
 
 #define MAXMENUS 12
-#define MAXITEMS 40
+#define MAXITEMS TK_MENU_MAX
 
 static int bar_x[MAXMENUS], bar_w[MAXMENUS];
 
@@ -64,11 +64,26 @@ static int menu_for_key(int k)
 
 /* A menu's items as they are now: those whose shown hook says 0 are left
  * out, and so is a line with nothing on one side of it. Returns how many. */
+/* A menu's items as they are now: from its build hook, or its table. */
+int tk_menu_items(const TK_Menu *menu, TK_Item *out)
+{
+    const TK_Item *it = menu->items;
+    int n = 0, i;
+    if (menu->build) {
+        n = menu->build(out, MAXITEMS);
+        return n < 0 ? 0 : n > MAXITEMS ? MAXITEMS : n;
+    }
+    for (i = 0; it && it[i].cmd != -1 && n < MAXITEMS; i++)
+        out[n++] = it[i];
+    return n;
+}
+
 static int build(int m, TK_Item *out)
 {
-    const TK_Item *it = tk_app->menus[m].items;
-    int n = 0;
-    for (; it->cmd != -1 && n < MAXITEMS; it++) {
+    TK_Item all[MAXITEMS];
+    int n = 0, i, na = tk_menu_items(&tk_app->menus[m], all);
+    for (i = 0; i < na; i++) {
+        const TK_Item *it = &all[i];
         if (it->label && it->shown && !it->shown(it->cmd))
             continue;
         if (!it->label && (n == 0 || !out[n - 1].label))
@@ -199,7 +214,7 @@ static int menu_run(int m)
  * Enter, Down, Up or a title's letter opens one. */
 static int bar_run(void)
 {
-    int m = 0, k, nm = menu_count();
+    int nm = menu_count(), m = tk_app->first_menu > 0 && tk_app->first_menu < nm ? tk_app->first_menu : 0, k;
     for (;;) {
         tk_paint();
         bar_lit(m);

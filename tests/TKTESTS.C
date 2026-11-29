@@ -1926,7 +1926,7 @@ static void test_sizes(void)
         if (t_has(i, "\x10 132 x 50") && t_has(i, "VESA text mode 10Bh"))
             ok = 1;
     CHECK(ok && t_snap_has("  80 x 25") && t_snap_has(" Screen size "), "...it lists every size, the one now marked");
-    t_keys("<Home>\n");
+    t_keys("<Home><Down>\n");
     CHECK(tk_pick_size() == 0 && tk_rows == 25 && tk_cols == 80, "...Enter on another changes to it");
     t_keys("\n");
     CHECK(tk_pick_size() == 0 && tk_rows == 25, "...Enter on the one now: 0, nothing to do");
@@ -2142,6 +2142,180 @@ static void test_review_02(void)
     close_screen();
 }
 
+/* ---- TK 0.3: what DS needs, and DOSDev's screen size ---------------------------------- */
+
+static void test_file_calls(void)
+{
+    TK_Entry e;
+    char p[TK_PATH];
+    struct stat st;
+    puts("TK 0.3: the file work's calls");
+    CHECK(tk_mkdir("D:\\NEWDIR") == 0 && stat(at("D/NEWDIR"), &st) == 0 && S_ISDIR(st.st_mode), "tk_mkdir makes a folder");
+    CHECK(tk_mkdir("D:\\NEWDIR") == -1, "...-1 if it is there already");
+    CHECK(tk_rmdir("D:\\NEWDIR") == 0 && stat(at("D/NEWDIR"), &st) != 0, "tk_rmdir removes an empty one");
+    CHECK(tk_rmdir("D:\\PROJ") == -1, "...and not one with something in it");
+    make_file("D/PROJ/T.TMP", 3);
+    CHECK(tk_set_time("D:\\PROJ\\T.TMP", 1000000000L) == 0 && tk_stat("D:\\PROJ\\T.TMP", &e) == 0 && e.mtime == 1000000000L,
+          "tk_set_time: the file's time");
+    CHECK(tk_set_attr("D:\\PROJ\\T.TMP", TK_FA_RDONLY) == 0 && tk_stat("D:\\PROJ\\T.TMP", &e) == 0 && (e.attr & TK_FA_RDONLY),
+          "tk_set_attr: read-only");
+    CHECK(tk_set_attr("D:\\PROJ\\T.TMP", 0) == 0 && tk_stat("D:\\PROJ\\T.TMP", &e) == 0 && !(e.attr & TK_FA_RDONLY), "...and not");
+    CHECK(tk_set_attr("D:\\PROJ\\NONE", 0) == -1, "...-1 for nothing of that name");
+    tk_remove("D:\\PROJ\\T.TMP");
+    t_free = 12345;
+    CHECK(tk_free("D:\\PROJ") == 12345, "tk_free: the bytes free on the drive");
+    t_free = -1;
+    CHECK(tk_free("D:\\PROJ") == -1, "...-1 when it can't be known");
+    CHECK(tk_long_names("D:\\") == 1, "tk_long_names: 1 where long names work");
+    t_lfn = 0;
+    CHECK(tk_long_names("D:\\") == 0, "...0 where they don't");
+    t_lfn = 1;
+    CHECK(tk_true_name("D:\\PROJ\\LIBS\\..", p) == 0 && strstr(p, "PROJ") && !strstr(p, "LIBS"),
+          "tk_true_name: the drive's own name for a path (.. followed)");
+    t_true_name_off = 1;
+    CHECK(tk_true_name("D:\\PROJ", p) == -1 && !strcmp(p, "D:\\PROJ"), "...-1 where it can't, and the path as it is");
+    t_true_name_off = 0;
+    if (chdir(at("D/PROJ")) == 0) {
+        tk_drive_dir('D', p);
+        CHECK(!strcmp(p, "D:\\PROJ"), "tk_drive_dir: that drive's current folder");
+        tk_drive_dir('C', p);
+        CHECK(!strcmp(p, "C:\\"), "...another drive's: its root, on the host");
+    }
+    make_file("C/TOOL.EXE", 1);
+    snprintf(t_path, sizeof t_path, "C:\\NOPE;C:\\");
+    CHECK(tk_which("TOOL", p) == 1 && !strcmp(p, "C:\\TOOL.EXE"), "tk_which: a program on the PATH");
+    CHECK(tk_which("NONE", p) == 0 && p[0] == 0, "...0 and empty if there is none");
+    t_path[0] = 0;
+    unlink(at("C/TOOL.EXE"));
+    {
+        long a = tk_ms(), b = tk_ms();
+        CHECK(b > a, "tk_ms: a clock that goes on");
+    }
+}
+
+static int build_calls;
+static char built_label[2][32];
+static int build_go(TK_Item *out, int max)
+{
+    build_calls++;
+    if (max < 3)
+        return 0;
+    snprintf(built_label[0], sizeof built_label[0], "~U~p");
+    snprintf(built_label[1], sizeof built_label[1], "Drive ~%c~:", 'C' + build_calls % 2);
+    memset(out, 0, 3 * sizeof *out);
+    out[0].label = built_label[0];
+    out[0].keys = "Ctrl+U";
+    out[0].key = TK_CTRL | 'U';
+    out[0].cmd = 40;
+    out[2].label = built_label[1];
+    out[2].keys = build_calls % 2 ? "On" : "Off";
+    out[2].cmd = 41;
+    return 3;                          /* Up, a line, a drive */
+}
+static const TK_Item m_sys[] = { { "~A~bout", "", 0, C_ABOUT, NULL, NULL }, TK_MENU_END };
+static const TK_Menu built_menus[] = {
+    { "\xF0", m_sys, NULL }, { "~F~ile", m_file, NULL }, { "~G~o", NULL, build_go }, { NULL, NULL, NULL }
+};
+static const TK_App built_app = { built_menus, NULL, NULL, app_command, app_key, 1 };
+
+static void test_built_menus(void)
+{
+    puts("TK 0.3: menus made when they open; the menu F10 lights");
+    fresh();
+    build_calls = 0;
+    t_keys("<Alt-G><Snap><Esc><Alt-X>");
+    tk_init(&built_app);
+    tk_run();
+    tk_done();
+    CHECK(build_calls >= 1 && t_snap_has(" Up ") && t_snap_has("Ctrl+U") && (t_snap_has("Drive D:") || t_snap_has("Drive C:"))
+          && (t_snap_has(" On ") || t_snap_has(" Off ")), "a menu's build hook gives its items as it opens, text at the right too");
+    fresh();
+    t_keys("<Alt-G>\n<Alt-G><End>\n<Ctrl-U><Alt-X>");
+    tk_init(&built_app);
+    tk_run();
+    tk_done();
+    CHECK(ncmds == 4 && cmds[0] == 40 && cmds[1] == 41 && cmds[2] == 40 && cmds[3] == C_EXIT,
+          "...its items give their commands, and their keys work too");
+    fresh();
+    t_keys("<F10><Snap><Esc><Alt-X>");
+    tk_init(&built_app);
+    tk_run();
+    tk_done();
+    t_use_snap();
+    CHECK(t_attr(0, t_col(0, "File")) == tk_attr[TK_A_MENUSELHOT], "first_menu 1: F10 lights the second title, File");
+    fresh();
+    t_keys("<F10><Left>\n<Snap><Esc><Alt-X>");
+    tk_init(&built_app);
+    tk_run();
+    tk_done();
+    CHECK(t_snap_has(" About "), "...Left from it is the first, the system menu");
+}
+
+static void test_progress(void)
+{
+    int r;
+    puts("TK 0.3: the progress line");
+    open_screen();
+    tk_paint();
+    tk_show(0, 0, 0);
+    CHECK(tk_progress("Copying D:\\A.TXT", "Stop here?") == 0 && t_col(23, "Copying D:\\A.TXT") == 1 && t_has(23, "Esc stops"),
+          "tk_progress: the text on the status row at once, \"Esc stops\" at its right; 0");
+    t_batch = 1;
+    t_keys("xy");
+    CHECK(tk_progress("Copying B", "Stop here?") == 0 && t_kpos == 2, "...keys typed meanwhile are let go");
+    t_keys("<Esc><Snap>\n");
+    r = tk_progress("Copying C", "Stop here? What is done stays done.");
+    CHECK(r == 1 && t_snap_has("Stop here? What is done stays done."), "...Esc asks; Enter on Stop: 1");
+    t_keys("<Esc><Right>\n");
+    CHECK(tk_progress("Copying D", "Stop here?") == 0, "...Go on: 0");
+    t_keys("<Esc>");
+    CHECK(tk_progress("Copying E", NULL) == 1, "...with no question, Esc stops at once");
+    t_batch = 0;
+    close_screen();
+}
+
+static void test_size_default(void)
+{
+    int c = 0, r = 0, i, k;
+    puts("TK 0.3: DOSDev's screen size");
+    open_screen();
+    unsetenv("DOSDEV_SCREEN");
+    CHECK(tk_size_default(&c, &r) == -1, "no DOSDEV_SCREEN: -1");
+    setenv("DOSDEV_SCREEN", "132x50", 1);
+    CHECK(tk_size_default(&c, &r) == 0 && c == 132 && r == 50, "DOSDEV_SCREEN=132x50: 0, 132 x 50");
+    {
+        static const char *const bad[] = { "132X50", "132x", "x50", "100x30", "132x50x2", " 132x50", "132x50 ", "-132x50",
+                                           "99999999999999999999x50", "", "80x25;rm", "0x0" };
+        for (i = 0, k = 0; i < (int)(sizeof bad / sizeof bad[0]); i++) {
+            c = r = 7;
+            setenv("DOSDEV_SCREEN", bad[i], 1);
+            if (tk_size_default(&c, &r) != -1 || c != 7 || r != 7) {
+                printf("        taken: \"%s\"\n", bad[i]);
+                k++;
+            }
+        }
+        CHECK(k == 0, "...a value badly formed, or a size this display hasn't: -1, nothing changed");
+    }
+    tk_set_size(132, 60);
+    CHECK(tk_set_size(0, 0) == 0 && tk_rows == 25 && tk_cols == 80, "tk_set_size(0, 0): DOS's own size");
+    setenv("DOSDEV_SCREEN", "132x43", 1);
+    setenv("DOSDEV_THEME", "midnight", 1);
+    t_keys("<Snap><Home>\n");
+    CHECK(tk_pick_size() == TK_SIZE_DEFAULT && tk_rows == 43 && tk_cols == 132 && t_snap_has("DOSDev's setting (132 x 43)"),
+          "tk_pick_size: its first entry is DOSDev's setting; choosing it sets that size and answers TK_SIZE_DEFAULT");
+    unsetenv("DOSDEV_SCREEN");
+    tk_set_size(80, 50);               /* (the snapped screen is read at the size the screen has after) */
+    t_keys("<Snap><Home>\n");
+    CHECK(tk_pick_size() == TK_SIZE_DEFAULT && tk_rows == 25 && tk_cols == 80 && t_snap_has("DOSDev's setting (DOS's own size)"),
+          "...with none set: DOSDev's setting is DOS's own size (from 80 x 50)");
+    unsetenv("DOSDEV_THEME");
+    t_keys("<Snap><Home>\n");
+    CHECK(tk_pick_size() == TK_SIZE_DEFAULT && t_snap_has("No size of its own (DOS's)"), "...outside DOSDev: no size of its own");
+    t_keys("<End>\n");
+    CHECK(tk_pick_size() == 0 && tk_rows == 60, "...another entry: 0, as before");
+    close_screen();
+}
+
 /* ---- main ------------------------------------------------------------------------------ */
 
 int main(int argc, char **argv)
@@ -2194,6 +2368,10 @@ int main(int argc, char **argv)
     test_sizes();
     test_layout();
     test_review_02();
+    test_file_calls();
+    test_built_menus();
+    test_progress();
+    test_size_default();
     printf("\nTK: %d passed, %d failed\n", t_passes, t_fails);
     return t_fails != 0;
 }

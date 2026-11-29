@@ -114,6 +114,22 @@ void tk_cwd(char *out) { tk_plat_cwd(out); }
 int tk_chdir(const char *path) { return tk_plat_chdir(path); }
 FILE *tk_fopen(const char *path, const char *mode) { return tk_plat_fopen(path, mode); }
 int tk_remove(const char *path) { return tk_plat_remove(path); }
+int tk_mkdir(const char *path) { return tk_plat_mkdir(path); }
+int tk_rmdir(const char *path) { return tk_plat_rmdir(path); }
+int tk_set_time(const char *path, long mtime) { return tk_plat_set_time(path, mtime); }
+int tk_set_attr(const char *path, int attr) { return tk_plat_set_attr(path, attr & (TK_FA_RDONLY | TK_FA_HIDDEN | TK_FA_SYSTEM)); }
+long long tk_free(const char *path) { return tk_plat_free(path); }
+int tk_long_names(const char *path) { return tk_plat_long_names(path); }
+void tk_drive_dir(int letter, char *out) { tk_plat_drive_dir(letter, out); }
+int tk_which(const char *program, char *out) { return tk_plat_which(program, out); }
+
+int tk_true_name(const char *path, char *out)
+{
+    if (!tk_plat_true_name(path, out))
+        return 0;
+    snprintf(out, TK_PATH, "%s", path);
+    return -1;
+}
 
 /* C's rename, on DOS as on Linux, can remove a file that has the new name
  * already. TK never does that: whatever is there is kept, and this fails. */

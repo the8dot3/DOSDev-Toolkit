@@ -68,7 +68,13 @@ extern unsigned char t_shape_codes[64], t_shape_dots[64 * 16];
  * only DOS's own); t_lines_calls counts tk_plat_set_size; t_size_fail: the
  * next change fails, leaving DOS's size, as on DOS. */
 extern int t_lines_ok, t_lines_calls, t_size_fail;
-extern int t_given;                    /* tk_plat_give has given the display to the program */
+extern int t_given;
+/* The file work's calls: the bytes free (tk_plat_free; -1: unknown), long
+ * names (1, unless 0 here), true names refused (t_true_name_off), and
+ * DOS's PATH for tk_plat_which, as TK paths: "C:\DOSDEV;D:\TOOLS". */
+extern long long t_free;
+extern int t_lfn, t_true_name_off;
+extern char t_path[1024];                    /* tk_plat_give has given the display to the program */
 /* When set, hears one letter for each thing put back: S for the shapes,
  * P for the colours, D for the screen. A test that crashes the program in
  * a child process reads, through a pipe, what was put back, and in what

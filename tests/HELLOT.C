@@ -122,7 +122,7 @@ int main(int argc, char **argv)
     CHECK(t_snap_has("Manual") && t_snap_has("About"), "the Help menu: Manual and About");
     t_reset();
     hello_in("D/PROJ", "<Alt-H>a<Snap>\n<Alt-X>");
-    CHECK(t_snap_has(" About HELLO ") && t_snap_has("DOSDev Toolkit") && t_snap_has("HELLO 0.2"), "Help > About says what HELLO is");
+    CHECK(t_snap_has(" About HELLO ") && t_snap_has("DOSDev Toolkit") && t_snap_has("HELLO 0.3"), "Help > About says what HELLO is");
 
     t_reset();
     hello_in("D/PROJ", "<Alt-V><Snap><Esc><Alt-X>");
@@ -133,6 +133,17 @@ int main(int argc, char **argv)
     CHECK((t_snap[1 * 132 + 131] & 0xFF) == TK_CH_TRR && (t_snap[57 * 132 + 131] & 0xFF) == TK_CH_BRR
           && (t_snap[59 * 132 + 1] & 0xFF) == 'F', "...132 x 60 chosen: the window and the rows across the new screen");
     CHECK(t_rows == 25 && t_cols == 80, "...and DOS's 80 x 25 back when HELLO ends");
+    t_reset();
+    setenv("DOSDEV_SCREEN", "132x43", 1);
+    hello_in("D/PROJ", "<Snap><Alt-X>");
+    unsetenv("DOSDEV_SCREEN");
+    CHECK((t_snap[42 * 132 + 1] & 0xFF) == 'F' && (t_snap[1 * 132 + 131] & 0xFF) == TK_CH_TRR,
+          "DOSDEV_SCREEN=132x43: HELLO starts at DOSDev's size");
+    t_reset();
+    setenv("DOSDEV_SCREEN", "nonsense", 1);
+    hello_in("D/PROJ", "<Snap><Alt-X>");
+    unsetenv("DOSDEV_SCREEN");
+    CHECK(t_has(24, "F1 Help"), "...a value it can't use is passed over: DOS's 80 x 25");
     t_reset();
     hello_in("E", "\n<Alt-X>");
     CHECK(t_has(23, "No files here.") && t_extra == 0, "an empty folder: the status row says so, and Enter does nothing");
