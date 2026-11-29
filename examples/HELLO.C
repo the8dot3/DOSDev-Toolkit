@@ -105,10 +105,12 @@ static int key(int k)
     return used != 0;
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
     static const TK_App app = { menus, key_row, draw, command, key };
-    int cols, rows;
+    int cols, rows, st = tk_check(argc, argv, "HELLO 0.3");
+    if (st >= 0)                       /* HELLO /CHECK FILE: started, stopped, said so in FILE */
+        return st;
     tk_cwd(folder);
     read_folder();
     if (tk_init(&app)) {

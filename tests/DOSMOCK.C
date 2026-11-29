@@ -22,6 +22,7 @@
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <sys/stat.h>
 #include <crt0.h>
 #include <dir.h>
 #include <dpmi.h>
@@ -136,9 +137,23 @@ void dosmemget(unsigned long off, size_t n, void *b)
         memset(b, 0, n);
 }
 unsigned long ScreenPrimary = 0xB8000;
+static int m_break;                    /* the BIOS's byte at 0040:0071 */
+void _farpokeb(unsigned short sel, unsigned long off, unsigned char v)
+{
+    (void)sel;
+    if (off == 0x471) {
+        m_break = v;
+        note("break");
+    }
+}
 void _farpokew(unsigned short sel, unsigned long off, unsigned short v)
 {
     (void)sel;
+    if (off == 0x41A) {                /* the keyboard buffer's head */
+        khead = (v - 0x1E) / 2;
+        note("kbdhead");
+        return;
+    }
     note("cell");
     cell_row = (int)((off - ScreenPrimary) / 2) / m_cols;
     cell_col = (int)((off - ScreenPrimary) / 2) % m_cols;
@@ -173,7 +188,7 @@ int setdisk(int d) { if (d >= 2 && d < 4) disk = d; return 4; }
 unsigned char _farpeekb(unsigned short sel, unsigned long off)
 {
     (void)sel;
-    return off == 0x449 ? (unsigned char)m_mode : 0;
+    return off == 0x449 ? (unsigned char)m_mode : off == 0x471 ? (unsigned char)m_break : 0;
 }
 
 unsigned short _farpeekw(unsigned short sel, unsigned long off)
@@ -695,6 +710,55 @@ static void test_file_calls(void)
     CHECK(tk_plat_which("TOOL", out) == 0 && !out[0], "tk_plat_which: no PATH, nothing found");
 }
 
+static void test_file_calls_more(void)
+{
+    char out[TK_PATH], cwd[200];
+    FILE *f;
+    struct stat st;
+    puts("TKDOS.C: folders, times, a drive's folder, the PATH");
+    fresh();
+    CHECK(tk_plat_mkdir("MOCKDIR") == 0 && !stat("MOCKDIR", &st) && S_ISDIR(st.st_mode), "tk_plat_mkdir makes a folder");
+    CHECK(tk_plat_mkdir("MOCKDIR") == -1, "...-1 if it is there");
+    f = fopen("MOCKDIR/TOOL.EXE", "wb");
+    if (f)
+        fclose(f);
+    CHECK(tk_plat_set_time("MOCKDIR/TOOL.EXE", 1000000000L) == 0 && !stat("MOCKDIR/TOOL.EXE", &st) && st.st_mtime == 1000000000L,
+          "tk_plat_set_time sets a file's time");
+    /* tk_join makes "MOCKDIR\TOOL.EXE", DOS's way: on Linux, a file of
+     * that name, backslash and all */
+    (void)cwd;
+    f = fopen("MOCKDIR\\TOOL.EXE", "wb");
+    if (f)
+        fclose(f);
+    setenv("PATH", "NOWHERE;MOCKDIR", 1);
+    CHECK(tk_plat_which("TOOL", out) == 1 && !strcmp(out, "MOCKDIR\\TOOL.EXE"),
+          "tk_plat_which finds TOOL.EXE in the PATH's second folder");
+    remove("MOCKDIR\\TOOL.EXE");
+    CHECK(tk_plat_which("NONE", out) == 0 && !out[0], "...and nothing for a program that isn't there");
+    unsetenv("PATH");
+    CHECK(tk_plat_rmdir("MOCKDIR") == -1, "tk_plat_rmdir: -1 for a folder that isn't empty");
+    remove("MOCKDIR/TOOL.EXE");
+    CHECK(tk_plat_rmdir("MOCKDIR") == 0 && stat("MOCKDIR", &st), "...0, and gone, when it is empty");
+    tk_plat_drive_dir('C', out);
+    CHECK(!strcmp(out, "C:\\work"), "tk_plat_drive_dir: DJGPP's full path for \"C:.\", with \\ and a capital drive");
+}
+
+/* At the end, the keys and the Ctrl+Break the program had are let go. */
+static void test_exit_keys(void)
+{
+    puts("TKDOS.C: the keyboard at the end");
+    fresh();
+    tk_plat_init();
+    key_in(0x2E03);                    /* Ctrl+C, left in the buffer */
+    key_in(0x1E61);
+    m_break = 0x80 | 0x01;
+    clear_log();
+    tk_plat_done();
+    CHECK(khead == ktail && !(m_break & 0x80) && (m_break & 1), "tk_plat_done empties the BIOS's keyboard buffer and clears its "
+          "Ctrl+Break bit (the others kept)");
+    CHECK(at("ctrlc1", 0) >= 0 && at("kbdhead", at("ctrlc1", 0)) > 0, "...after DJGPP's Ctrl+C setting is put back");
+}
+
 static void test_keys(void)
 {
     static const struct { unsigned short bios; int key; const char *what; } v[] = {
@@ -793,6 +857,8 @@ int main(void)
     test_pointer();
     test_review();
     test_file_calls();
+    test_file_calls_more();
+    test_exit_keys();
     test_through_tk();
     printf("\nTKDOS.C: %d passed, %d failed\n", passes, fails);
     return fails != 0;

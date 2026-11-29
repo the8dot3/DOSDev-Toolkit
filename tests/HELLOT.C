@@ -9,7 +9,7 @@
 #include <unistd.h>
 #include "TKTEST.H"
 
-int hello_main(void);
+int hello_main(int argc, char **argv);
 
 static char work[200];
 
@@ -39,8 +39,10 @@ static int hello_in(const char *rel, const char *script)
         perror(at(rel));
         exit(2);
     }
+    static char name[] = "HELLO.EXE";
+    char *argv[] = { name, NULL };
     t_keys(script);
-    st = hello_main();
+    st = hello_main(1, argv);
     return st;                         /* t_extra says how many keys it asked for after the script */
 }
 
@@ -70,6 +72,21 @@ int main(int argc, char **argv)
     make_tree();
     puts("HELLO, the example");
 
+    t_reset();
+    {
+        char a0[] = "HELLO.EXE", a1[] = "/CHECK", a2[] = "D:\\OUT.TXT", line[40] = "";
+        char *argv[] = { a0, a1, a2, NULL };
+        FILE *f;
+        st = hello_main(3, argv);
+        f = fopen(at("D/OUT.TXT"), "rb");
+        if (f) {
+            if (!fgets(line, sizeof line, f))
+                line[0] = 0;
+            fclose(f);
+        }
+        CHECK(st == 0 && t_inits == 1 && t_dones == 1 && t_kpos == 0 && !strcmp(line, "HELLO 0.3 ok\n"),
+              "HELLO /CHECK FILE: started and stopped without a key, \"HELLO 0.3 ok\" in FILE, status 0");
+    }
     t_reset();
     st = hello_in("D/PROJ", "<Alt-X>");
     CHECK(st == 0 && t_inits == 1 && t_dones == 1, "Alt+X leaves, with status 0, the screen given back");

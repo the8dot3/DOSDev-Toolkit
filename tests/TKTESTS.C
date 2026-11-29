@@ -1431,15 +1431,15 @@ static void test_box_limits(void)
     CHECK(r > 0 && t_has(r, "...") && t_char(r, 0) != 'T' && t_char(r, 79) != 'T' && t_char(r, 2) == TK_CH_TLL,
           "...one wider than the screen: the box as wide as the screen allows, the title cut with ...");
     many[0] = 0;
-    for (i = 1; i <= 14; i++)
+    for (i = 1; i <= 20; i++)
         snprintf(many + strlen(many), sizeof many - strlen(many), "Line %d\n", i);
     t_keys("<Snap>\n");
     tk_message("Many", many);
-    CHECK(t_snap_has("Line 11") && !t_snap_has("Line 13") && t_snap_has("..."),
-          "more than 12 lines: the 12th ends with ..., and the rest is not shown");
+    CHECK(t_snap_has("Line 15") && !t_snap_has("Line 17") && t_snap_has("Line 16..."),
+          "more than 16 lines on 25 rows (tk_rows - 9): the 16th ends with ..., and the rest is not shown");
     t_keys("<Snap>\n");
     tk_ask("Many", many, "~Y~es|~N~o", 0);
-    CHECK(!t_snap_has("Line 13") && t_snap_has("..."), "...the same in a question");
+    CHECK(!t_snap_has("Line 17") && t_snap_has("Line 16..."), "...the same in a question");
     close_screen();
 }
 
@@ -2213,8 +2213,10 @@ static int build_go(TK_Item *out, int max)
     return 3;                          /* Up, a line, a drive */
 }
 static const TK_Item m_sys[] = { { "~A~bout", "", 0, C_ABOUT, NULL, NULL }, TK_MENU_END };
+/* Go's items with a key, for the keys (TK never calls build for a key) */
+static const TK_Item go_keys[] = { { "~U~p", "Ctrl+U", TK_CTRL | 'U', 40, NULL, NULL }, TK_MENU_END };
 static const TK_Menu built_menus[] = {
-    { "\xF0", m_sys, NULL }, { "~F~ile", m_file, NULL }, { "~G~o", NULL, build_go }, { NULL, NULL, NULL }
+    { "\xF0", m_sys, NULL }, { "~F~ile", m_file, NULL }, { "~G~o", go_keys, build_go }, { NULL, NULL, NULL }
 };
 static const TK_App built_app = { built_menus, NULL, NULL, app_command, app_key, 1 };
 
@@ -2235,7 +2237,14 @@ static void test_built_menus(void)
     tk_run();
     tk_done();
     CHECK(ncmds == 4 && cmds[0] == 40 && cmds[1] == 41 && cmds[2] == 40 && cmds[3] == C_EXIT,
-          "...its items give their commands, and their keys work too");
+          "...its items give their commands, and the keys in its items table work too");
+    fresh();
+    build_calls = 0;
+    t_keys("<Ctrl-U>z<F5><Ctrl-Q><Alt-X>");
+    tk_init(&built_app);
+    tk_run();
+    tk_done();
+    CHECK(build_calls == 0 && ncmds == 2 && cmds[0] == 40, "keys, used or not, call no build hook: only an open menu does");
     fresh();
     t_keys("<F10><Snap><Esc><Alt-X>");
     tk_init(&built_app);
@@ -2284,7 +2293,7 @@ static void test_size_default(void)
     setenv("DOSDEV_SCREEN", "132x50", 1);
     CHECK(tk_size_default(&c, &r) == 0 && c == 132 && r == 50, "DOSDEV_SCREEN=132x50: 0, 132 x 50");
     {
-        static const char *const bad[] = { "132X50", "132x", "x50", "100x30", "132x50x2", " 132x50", "132x50 ", "-132x50",
+        static const char *const bad[] = { "132x", "x50", "100x30", "132x50x2", " 132x50", "132x50 ", "-132x50",
                                            "99999999999999999999x50", "", "80x25;rm", "0x0" };
         for (i = 0, k = 0; i < (int)(sizeof bad / sizeof bad[0]); i++) {
             c = r = 7;
@@ -2313,7 +2322,118 @@ static void test_size_default(void)
     CHECK(tk_pick_size() == TK_SIZE_DEFAULT && t_snap_has("No size of its own (DOS's)"), "...outside DOSDev: no size of its own");
     t_keys("<End>\n");
     CHECK(tk_pick_size() == 0 && tk_rows == 60, "...another entry: 0, as before");
+    setenv("DOSDEV_SCREEN", "132X43", 1);
+    CHECK(tk_size_default(&c, &r) == 0 && c == 132 && r == 43, "DOSDEV_SCREEN=132X43: a capital X is taken too");
+    setenv("DOSDEV_SCREEN", "80x50", 1);
+    t_size_fail = 1;
+    t_keys("<Home>\n<Snap>\n");
+    CHECK(tk_pick_size() == -1 && t_snap_has("could not change to DOSDev's setting,") && t_snap_has("80 x 50. The screen is"),
+          "...its first entry failing: -1, and a message says so");
+    unsetenv("DOSDEV_SCREEN");
+    t_size_fail = 1;
+    t_keys("<Home>\n<Snap>\n");
+    CHECK(tk_pick_size() == -1 && t_snap_has("could not go back to DOS's own size"), "...DOS's own size failing: the same");
     close_screen();
+}
+
+/* ---- review of 0.3: boxes gone before a job goes on; keys let go; /CHECK ------------ */
+
+static void test_boxes_gone(void)
+{
+    static const char *const items[] = { "One", "Two" };
+    char buf[20] = "";
+    int before;
+    puts("TK 0.3 review: no box stays on the screen while a job goes on");
+    open_screen();
+    tk_paint();
+    tk_show(0, 0, 0);
+    before = draws;
+    CHECK(tk_progress("Copying A", NULL) == 0 && draws == before, "tk_progress after nothing drawn over the program: no drawing");
+    t_keys("r");
+    tk_ask("Already there", "ONE.TXT is already there.", "~R~eplace|~S~kip", 1);
+    tk_progress("Copying TWO.TXT", NULL);
+    CHECK(t_find("already there") < 0 && t_has(23, "Copying TWO.TXT"),
+          "after a question answered, the next step draws the program again: the box is gone");
+    t_keys("\n");
+    tk_message("Note", "A message.");
+    tk_progress("Copying C", NULL);
+    CHECK(t_find("A message.") < 0, "...after a message");
+    t_keys("\n");
+    tk_pick("Pick", items, 2, 0, -1, -1);
+    tk_progress("Copying D", NULL);
+    CHECK(t_find("Pick") < 0, "...after a short list");
+    t_keys("ab\n");
+    tk_input("Name", "Name:", buf, sizeof buf);
+    tk_progress("Copying E", NULL);
+    CHECK(t_find("Name:") < 0, "...after a line to type");
+    t_keys("<Esc>");
+    tk_manual(book, NULL);
+    tk_progress("Copying F", NULL);
+    CHECK(t_find(book[0]) < 0, "...after the manual");
+    before = draws;
+    tk_progress("Copying G", NULL);
+    CHECK(draws == before, "...and only once: the next step draws nothing again");
+    close_screen();
+}
+
+static void test_keys_drop(void)
+{
+    puts("TK 0.3 review: tk_keys_drop");
+    open_screen();
+    t_batch = 1;
+    t_keys("rs<Down>");
+    tk_keys_drop();
+    CHECK(t_kpos == t_nkeys, "every key waiting is let go");
+    t_batch = 0;
+    t_keys("<Snap>");
+    tk_keys_drop();
+    CHECK(t_kpos == 0 || t_kpos < t_nkeys, "...and none is waited for when none is waiting");
+    close_screen();
+}
+
+static void test_wide_message(void)
+{
+    char text[400];
+    int r;
+    puts("TK 0.3 review: a message on a wider and taller screen");
+    open_screen();
+    tk_set_size(132, 60);
+    snprintf(text, sizeof text, "%s", "These words are many, so that on a wide screen the message is wider than fifty-two "
+             "columns and its lines are longer.");
+    t_keys("<Snap>\n");
+    tk_message("Wide", text);
+    t_use_snap();
+    r = t_find("These words");
+    CHECK(r > 0 && t_has(r, "is wider") && !t_has(r, "fifty-two"), "at 132 columns a message's lines are up to 70 wide (52 on 80)");
+    tk_set_size(80, 25);
+    close_screen();
+}
+
+static void test_check(void)
+{
+    char a0[] = "HELLO.EXE", a1[] = "/check", a2[] = "D:\\CHECK.TXT", a3[] = "-CHECK", a4[] = "FILE.TXT";
+    char *v1[] = { a0, a1, a2, NULL }, *v2[] = { a0, a4, NULL }, *v3[] = { a0, a3, NULL }, *v4[] = { a0, NULL };
+    char p[600], line[40] = "";
+    FILE *f;
+    puts("TK 0.3 review: PROGRAM /CHECK FILE");
+    fresh();
+    t_keys("");
+    CHECK(tk_check(3, v1, "HELLO 0.3") == 0 && t_inits == 1 && t_dones == 1 && t_kpos == 0,
+          "/check FILE: the screen taken and given back, no key read, 0");
+    snprintf(p, sizeof p, "%s/D/CHECK.TXT", work);
+    f = fopen(p, "rb");
+    if (f) {
+        if (!fgets(line, sizeof line, f))
+            line[0] = 0;
+        fclose(f);
+    }
+    CHECK(!strcmp(line, "HELLO 0.3 ok\n"), "...FILE holds \"HELLO 0.3 ok\" and a line end");
+    CHECK(tk_check(2, v2, "HELLO 0.3") == -1 && tk_check(1, v4, "HELLO 0.3") == -1, "no /CHECK: -1, nothing done");
+    CHECK(tk_check(2, v3, "HELLO 0.3") == 1, "/CHECK without a file: 1");
+    fresh();
+    t_init_fail = 1;
+    CHECK(tk_check(3, v1, "HELLO 0.3") == 1, "a screen too small: 1");
+    fresh();
 }
 
 /* ---- main ------------------------------------------------------------------------------ */
@@ -2372,6 +2492,10 @@ int main(int argc, char **argv)
     test_built_menus();
     test_progress();
     test_size_default();
+    test_boxes_gone();
+    test_keys_drop();
+    test_wide_message();
+    test_check();
     printf("\nTK: %d passed, %d failed\n", t_passes, t_fails);
     return t_fails != 0;
 }
