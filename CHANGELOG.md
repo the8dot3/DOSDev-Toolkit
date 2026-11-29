@@ -1,5 +1,36 @@
 # Changes
 
+## 0.3 (2026-11-29)
+
+What DS, the DOSDev Shell, needed to move onto TK (DS 0.3 is built on
+it), and DOSDev's default screen size.
+
+- DOSDev's screen size: `tk_size_default(&cols, &rows)` reads
+  `DOSDEV_SCREEN=COLSxROWS`, which DOSDev 0.19 sets in its DOS sessions
+  when the user chose a default; 0 if it is there, well formed and a
+  size this display offers, else -1, without a word. The rule for every
+  program: its own saved size wins; else DOSDev's; else DOS's own.
+  `tk_pick_size` lists the default first ("DOSDev's setting (132 x 50)",
+  "DOSDev's setting (DOS's own size)", or outside DOSDev "No size of its
+  own (DOS's)"); choosing it returns `TK_SIZE_DEFAULT`, which a program
+  takes as "forget my own saved size". `tk_set_size(0, 0)` is DOS's own
+  size. HELLO follows the rule.
+- Menus made as they open: `TK_Menu` has a third field, `build`, which
+  fills the menu's items each time it opens (a list of drives; "On" or
+  "Off" at an item's right). Their keys work as any item's.
+- `TK_App` has a last field, `first_menu`: the menu F10 lights first (1
+  past a system menu).
+- `tk_progress(text, ask)`: the status row during a long job, with Esc
+  to stop and an optional question.
+- File work: `tk_mkdir`, `tk_rmdir`, `tk_set_time`, `tk_set_attr`,
+  `tk_free`, `tk_long_names`, `tk_true_name`, `tk_drive_dir`,
+  `tk_which`, and their `tk_plat_` calls (DS 0.2.1's code, in
+  `TKDOS.C`). `tk_ms`: a clock in milliseconds.
+- The new struct fields go last, so 0.2's tables still compile.
+- For tests: `t_free`, `t_lfn`, `t_true_name_off`, `t_path`;
+  `t_dir_reads`, `t_file_opens` and `t_chdirs` count those calls.
+- `TKDOS.C` includes `<fcntl.h>` for `_use_lfn`.
+
 ## 0.2 (2026-11-29)
 
 - Screen sizes: `tk_sizes`, `tk_set_size(cols, rows)` and a ready-made

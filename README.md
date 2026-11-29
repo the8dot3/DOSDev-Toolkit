@@ -1,4 +1,4 @@
-# TK, the DOSDev Toolkit 0.2
+# TK, the DOSDev Toolkit 0.3
 
 TK is a small C library for text-mode DOS programs in the style of DE
 (the DOSDev Editor) and DS (the DOSDev Shell): a menu bar, windows with
@@ -7,13 +7,15 @@ DOSDev's colour themes, at every screen size the display has, from 80 x
 25 to 132 x 60. It began as the screen, menu, dialog, mouse and platform
 code of DS 0.2.1, taken out of DS and made into one library; 0.2 adds
 DE 0.8.1's screen sizes and mouse pointer, and what DX, the first
-program built on TK, found missing. TK draws the mouse pointer itself,
+program built on TK, found missing; 0.3 adds what DS needed to move onto
+TK (menus made as they open, a progress line, the file work's calls) and
+DOSDev's default screen size. TK draws the mouse pointer itself,
 so it shows in every size (the DOS mouse driver draws none in the VESA
 text modes).
 
 With TK, a new program with a menu bar, a window and a dialog is about
 a hundred lines. The example in this repository, `examples/HELLO.C`, is
-120 lines with its comments.
+123 lines with its comments.
 
 TK is written to be read. `TOUR.md` explains how each part works and
 why. `TK.H` says what every call does, what it returns, and how it fails.
@@ -123,23 +125,37 @@ wheel and a press of the mouse. It answers `TK_CHOSEN` for Enter, or for
 a double press on a row. `show_size` puts the size in a message box with
 `tk_message`, which waits for Enter or Esc and then returns.
 
-**`main`.** It reads the folder, takes the screen with `tk_init`, runs
-TK's main loop with `tk_run`, and gives the screen back with `tk_done`:
+**`main`.** It reads the folder, takes the screen with `tk_init`, takes
+DOSDev's screen size if DOSDev set one, runs TK's main loop with
+`tk_run`, and gives the screen back with `tk_done`:
 
 ```c
     static const TK_App app = { menus, key_row, draw, command, key };
+    int cols, rows;
     tk_cwd(folder);
     read_folder();
     if (tk_init(&app)) {
         fputs("HELLO needs a text screen of at least 80 columns and 25 rows.\n", stderr);
         return 1;
     }
+    if (!tk_size_default(&cols, &rows))  /* DOSDev's screen size, if it set one */
+        tk_set_size(cols, rows);
     tk_run();                          /* until tk_quit */
     tk_done();
 ```
 
 `TK_App` is what the program gives TK: its menus, its key row, and its
-three functions.
+three functions (a sixth field, `first_menu`, left out here, is 0).
+
+**The screen's size.** DOSDev sets `DOSDEV_SCREEN` (such as `132x50`) in
+its DOS sessions when the user chose a default size. `tk_size_default`
+reads it, and answers 0 only if it is well formed and a size this
+display offers. Every program follows one rule: its own saved size wins;
+else DOSDev's; else DOS's own. HELLO saves no size of its own, so it
+takes DOSDev's, or keeps DOS's. A program that saves one (DS does, in
+`DS.INI`) sets it first, and asks `tk_size_default` only when it has
+none. In `tk_pick_size`'s list the first entry is that default; choosing
+it returns `TK_SIZE_DEFAULT`, and the program forgets its own.
 
 If HELLO crashes, TK still puts the screen, the colours and the character
 shapes back before DOS says what happened; and if it ends by `exit()`

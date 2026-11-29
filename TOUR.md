@@ -1,4 +1,4 @@
-# A tour of TK 0.1
+# A tour of TK 0.3
 
 This tour is for reading beside the source. It explains how each part of
 TK works and why it is built that way. Many of the reasons are lessons
@@ -346,6 +346,23 @@ can take Enter even when File > Open shows Enter as its key. A program
 that wants an F key for itself in some state hides that item then, with
 its `shown` hook.
 
+**Menus made as they open (0.3).** A menu whose items change, such as
+DS's Go menu (one item a drive) or its View menu ("On" or "Off" at an
+item's right), gives a `build` function in place of a table. Each time
+the menu opens, `build` in `TKMENU.C` asks `tk_menu_items` for the items,
+and that calls the menu's own `build` when it has one:
+
+```c
+int tk_menu_items(const TK_Menu *menu, TK_Item *out)
+```
+
+The items' keys are found the same way (`item_key` in `TKMAIN.C` builds
+each menu to look), so a built item's Ctrl key works while its menu is
+closed. `build`'s labels must stay valid until it is called again, so a
+program keeps them in static buffers. A system menu (DS's, its title the
+character F0h) is left of File; `TK_App`'s `first_menu` says which menu
+F10 lights first, so F10 still lights File.
+
 **The mouse in a menu.** A press on a title opens that menu. Inside it,
 pressing and letting go on an item chooses it, so you can also press on
 the title, drag down, and let go. A press outside the menu closes it. A
@@ -583,6 +600,19 @@ cells stayed at the size it had asked for, and it drew a screen of the
 wrong size. Everything TK draws is laid out from `tk_rows` and
 `tk_cols`, and the tests draw every dialog at 80x25, 80x60, 132x43 and
 132x60 and check each is whole and centred (`test_layout`).
+
+**The size DOSDev chose (0.3).** DOSDev 0.19 lets the user choose a
+default size for its DOS sessions, and says so in an environment
+variable, `DOSDEV_SCREEN=132x50`. `tk_size_default` reads it. It is
+strict: digits, an `x`, digits, nothing else, at most four digits each,
+and the size must be one `tk_sizes` lists. Anything else is ignored
+without a word, because a program cannot tell a user what is wrong with
+a setting they did not type. A program follows one rule at its start:
+its own saved size wins; else DOSDev's; else DOS's own. `tk_pick_size`
+puts that default first in its list; choosing it calls
+`tk_set_size(0, 0)` (DOS's own) or DOSDev's size, and returns
+`TK_SIZE_DEFAULT`, so the program can forget the size it saved and
+follow DOSDev again.
 
 **The pointer.** The mouse driver draws its own text pointer only in the
 BIOS's text modes. In a VESA text mode it draws nothing, so at 80x60 or

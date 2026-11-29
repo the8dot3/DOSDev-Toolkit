@@ -1,12 +1,29 @@
 # Moving DS and DE onto TK
 
-TK is built so that DS and DE could later be built on it, but they are
-not moved yet (`docs/DESIGN.md`, "Not in 0.1"). This document says what
-each move would take: which of their files TK replaces, which names
+TK is built so that DS and DE could be built on it. This document says
+what each move would take: which of their files TK replaces, which names
 change, what TK lacks for each, the risks, and an order to do it in. It
 was written for TK 0.1 against DS 0.2.1 (`03ec212`) and DE 0.7
 (`c328330`), and brought up to date for TK 0.2 against DE 0.8.1
 (`10edb2a`).
+
+**DS is moved: DS 0.3 is built on TK 0.3.** The DS part below is kept
+as it was written, with each gap struck through and marked done, and
+how. DS's own report (`docs/superpowers/records/ds-0.3-report.md` in
+DS's repository) says what moved where. DE is not moved.
+
+## Done in TK 0.3
+
+- **The file work's platform calls**: `tk_set_attr`, `tk_free`,
+  `tk_long_names`, `tk_true_name`, `tk_drive_dir`, `tk_which`, and
+  `tk_mkdir`, `tk_rmdir`, `tk_set_time`, all through `TKDOS.C` and the
+  host's stand-in. `tk_ms`, the clock.
+- **Menus made as they open** (`TK_Menu`'s `build`), which also gives
+  "On" and "Off" at an item's right.
+- **F10 and a system menu** (`TK_App`'s `first_menu`).
+- **The progress line** (`tk_progress`).
+- **DOSDev's default screen size** (`tk_size_default`, and
+  `TK_SIZE_DEFAULT` from `tk_pick_size`).
 
 ## Done in TK 0.2
 
@@ -79,43 +96,51 @@ Two changes are more than a name:
 
 ### What TK lacks for DS
 
-- **The file work's platform calls.** DS's `OPS.C` needs
+- ~~**The file work's platform calls.**~~ Done in 0.3: `tk_set_attr`,
+  `tk_free`, `tk_long_names`, `tk_true_name`, `tk_which`,
+  `tk_drive_dir`, in `TKDOS.C`. DS's `OPS.C` needed
   `plat_set_attr`, `plat_free`, `plat_long_names` and `plat_true_name`,
   `OPEN.C` needs `plat_which`, and `PANEL.C` needs `plat_drive_dir`. TK 0.1 has none
   of them, and only `TKDOS.C` may know DOS. Either TK gains them (they
   are DS's code, and could come over unchanged), or DS keeps a small
   `DOS` file of its own beside `TKDOS.C`, which breaks the rule that one
   file knows DOS. The first is better; it is TK 0.2's work.
-- **The fault hooks** in DS's `FS.C` (`fs_test_rename_fail_at` and the
+- ~~**The fault hooks.**~~ Done in 0.3: the host has `t_free`, `t_lfn`,
+  `t_true_name_off`, `t_path`, `t_dir_reads`, `t_file_opens`; DS keeps
+  its own fault hooks in its `FS.C` (they are DS's tests' own). The fault hooks in DS's `FS.C` (`fs_test_rename_fail_at` and the
   others) and the counts in `HOSTPLAT.C` (`t_file_reads`, `t_dir_reads`,
   `t_free`, `t_lfn`, `t_true_name_off`, `t_path`) are not in TK's host
   platform. DS's file-work tests need them.
-- **Menu items made when the menu opens.** DS's Go menu adds one item
+- ~~**Menu items made when the menu opens.**~~ Done in 0.3: `TK_Menu`'s
+  `build`. DS's Go menu adds one item
   for each drive, and "Your projects" inside DOSDev (`build` in
   `UI.C`). A `TK_Item` table is fixed; the `shown` hook can hide an item,
   not make one. TK would need a hook that builds a menu's items, as
   DS's `build` does, or DS would list all 26 drives with a `shown` hook
   each. The first is better.
-- **On and Off at an item's right.** DS's View menu shows "On" or "Off"
+- ~~**On and Off at an item's right.**~~ Done in 0.3: a built item's
+  key text says it. DS's View menu shows "On" or "Off"
   where the key goes. TK draws a tick before the label instead. Either
   DS takes the tick (a change users would see, and its manual and tests
   would follow), or TK's item gains a hook for the text at its right.
-- **F10 and the system menu.** DS's first menu is the system menu (its
+- ~~**F10 and the system menu.**~~ Done in 0.3: `TK_App`'s
+  `first_menu`. DS's first menu is the system menu (its
   title is `\xF0`), and F10 lights the second title, File. TK's F10
   lights the first. TK would need to know which title F10 lights, or DS
   would put File first.
-- **`tk_pick_file`'s flags.** DS shows hidden files when View > Hidden
+- ~~**`tk_pick_file`'s flags.**~~ Not needed: DS has no file picker. DS shows hidden files when View > Hidden
   files is on; it would pass `TK_DIR_HIDDEN` then.
-- **A second key for an item.** DS's `shortcuts` table gives Delete two
+- ~~**A second key for an item.**~~ Done in DS, as suggested: DS's
+  `ds_key` takes Del. DS's `shortcuts` table gave Delete two
   keys, F8 (the one its item shows) and Del. In TK, an item has one key.
   DS would keep Del in its own `key` function.
-- **`ui_progress`.** The status row as "Copying ..." with Esc to stop is
-  DS's own and would stay in DS's code.
-- **The messages around a program.** DS's say "Press a key to go back
+- ~~**`ui_progress`.**~~ Done in 0.3: `tk_progress(text, ask)`. The status row as "Copying ..." with Esc to stop was
+  DS's own.
+- ~~**The messages around a program.**~~ Done in DS: DS 0.3 shows TK's, and its manual says so. DS's said "Press a key to go back
   to DS." and "Type EXIT to come back to DS."; TK's say "Press a key to
   go back." and "Type EXIT to come back.". DS's manual would change to
   match, or TK would take the program's name.
-- **The manual.** `ui_manual(topic)` becomes `tk_manual(MANUAL, topic)`.
+- ~~**The manual.**~~ Done in DS: `ds_manual(topic)` calls `tk_manual(MANUAL, topic)`.
   TK's contents page skips a line of `=` under the title; DS's skips the
   first three lines. `DS.TXT` would need checking against what TK shows.
 

@@ -14,6 +14,14 @@ the mouse pointer drawn by the program (DE's `src/SCREEN.C`:
 `plat_cell`). They are in `TKDOS.C` and `TKSCREEN.C` with TK's names;
 the table says what changed.
 
+TK 0.3 took back the parts of DS 0.2.1's `src/DOS.C` that 0.1 had left
+out, as only DS's file work needed them (`plat_set_attr`, `plat_free`,
+`plat_long_names`, `plat_true_name`, `plat_which`, `plat_drive_dir`):
+they are in `TKDOS.C` as `tk_plat_set_attr` and the rest, unchanged but
+for names. `tk_progress` is DS's `ui_progress` (`src/UI.C`), with the
+question given by the program; menus built as they open are DS's
+`build` in `UI.C`, made a field of `TK_Menu`.
+
 Every TK file is a fork: TK changes it freely, and does not follow DS's
 later versions, nor DS TK's. Common to all of them: DS's names became
 TK's (`MIGRATE.md` has the table), and everything that only DS needs was
