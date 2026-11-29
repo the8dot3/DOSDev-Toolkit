@@ -1,3 +1,4 @@
+/* Part of TK, the DOSDev Toolkit. zlib licence: see LICENSE. */
 /* Test stand-in: the parts of DJGPP's <dir.h> DS uses. */
 struct ffblk {
   char lfn_magic[6];

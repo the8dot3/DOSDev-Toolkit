@@ -1,4 +1,5 @@
-/* TK - the DOSDev Toolkit 0.3: a small library for text-mode DOS programs
+/* Part of TK, the DOSDev Toolkit. zlib licence: see LICENSE. */
+/* TK - the DOSDev Toolkit 0.3.1: a small library for text-mode DOS programs
  * with a menu bar, windows, dialogs, a status row, a key row and a mouse,
  * in the style of DE (the editor) and DS (the file navigator).
  *
@@ -17,7 +18,7 @@
 #include <stdio.h>
 #include <stddef.h>
 
-#define TK_VERSION "0.3"
+#define TK_VERSION "0.3.1"
 #define TK_PATH    260                 /* the longest path, with its 0, TK keeps */
 
 /* ==== keys ===================================================================== */

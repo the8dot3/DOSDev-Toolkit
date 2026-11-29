@@ -1,3 +1,4 @@
+/* Part of TK, the DOSDev Toolkit. zlib licence: see LICENSE. */
 /* Test stand-in: the declarations DE uses from DJGPP's <pc.h>. */
 int ScreenRows(void);
 int ScreenCols(void);

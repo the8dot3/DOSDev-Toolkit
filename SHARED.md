@@ -46,4 +46,4 @@ taken out.
 | `tests/stubs/` | `test/stubs/` | DS's, without `io.h`, which TK's `TKDOS.C` no longer includes. |
 | `Makefile`, `BUILD.BAT`, `.gitattributes` | the same names | Build HELLO from TK's files. No manual to make, no package. |
 | `examples/HELLO.C` | (new) | The example. |
-| `LICENSE` | `LICENSE` | Identical: the GNU General Public License, version 2. |
+| `LICENSE` | `LICENSE` | Replaced in 0.3.1: TK is under the zlib licence (DS stays under the GNU General Public License, version 2). |

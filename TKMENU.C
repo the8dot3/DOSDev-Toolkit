@@ -1,3 +1,4 @@
+/* Part of TK, the DOSDev Toolkit. zlib licence: see LICENSE. */
 /* TK - the menu bar and its menus, made from the program's table
  * (TK_Menu, TK_Item in TK.H). Each menu runs its own small loop until an
  * item is chosen, drawing the program beneath it (tk_paint).

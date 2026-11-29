@@ -1,3 +1,4 @@
+/* Part of TK, the DOSDev Toolkit. zlib licence: see LICENSE. */
 /* Test stand-in: DJGPP's __dpmi_regs and the calls DE uses from <dpmi.h>. */
 typedef union {
   struct { unsigned long edi, esi, ebp, res, ebx, edx, ecx, eax; } d;

@@ -1,4 +1,5 @@
 #!/bin/sh
+# Part of TK, the DOSDev Toolkit. zlib licence: see LICENSE.
 # TK's tests on Linux, under the address and undefined-behaviour
 # sanitizers:
 #   1. TKDOS.C type-checked against stand-ins for DJGPP's headers (stubs/);

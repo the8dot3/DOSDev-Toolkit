@@ -1,3 +1,4 @@
+/* Part of TK, the DOSDev Toolkit. zlib licence: see LICENSE. */
 /* TK - taking the screen and giving it back on every way out, the main
  * loop, the status row and the key row, running another program, and
  * small helpers the other files share.

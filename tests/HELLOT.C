@@ -1,3 +1,4 @@
+/* Part of TK, the DOSDev Toolkit. zlib licence: see LICENSE. */
 /* The example's tests: examples/HELLO.C, run from start to end on
  * scripted keys and mouse, as any program built on TK is tested. Its
  * main is compiled as hello_main (tests/run.sh: -Dmain=hello_main).

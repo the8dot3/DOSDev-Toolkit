@@ -1,4 +1,4 @@
-# TK, the DOSDev Toolkit 0.3
+# TK, the DOSDev Toolkit 0.3.1
 
 TK is a small C library for text-mode DOS programs in the style of DE
 (the DOSDev Editor) and DS (the DOSDev Shell): a menu bar, windows with
@@ -233,5 +233,15 @@ dialog with two lines to type, and a second window.
 
 ## Licence
 
-TK is free software under the GNU General Public License, version 2 or
-(at your option) any later version. See `LICENSE`.
+TK is under the zlib licence (`LICENSE`). In plain words:
+
+- You may use TK in any program, free or sold, open source or closed.
+- You may change TK's files. If you give changed ones away, say that
+  they are changed.
+- Keep the licence notice with TK's source files: each file's first
+  line points to `LICENSE`, and `LICENSE` must stay as it is.
+- There is no warranty.
+
+DS and DX, the DOSDev programs built on TK, are under the GNU General
+Public License, version 2 or later. The zlib licence allows that: a
+program built on TK may be under any licence.

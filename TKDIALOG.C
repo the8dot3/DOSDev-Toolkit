@@ -1,3 +1,4 @@
+/* Part of TK, the DOSDev Toolkit. zlib licence: see LICENSE. */
 /* TK - dialogs: a message, a question with buttons, a line to type, a
  * short list, a manual, and the parts they are made of (a frame, a
  * button, a field), and a list in a window.

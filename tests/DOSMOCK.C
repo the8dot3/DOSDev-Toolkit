@@ -1,3 +1,4 @@
+/* Part of TK, the DOSDev Toolkit. zlib licence: see LICENSE. */
 /* TKDOS.C on Linux, against a pretend DOS. The calls TKDOS.C makes to
  * DJGPP's library and to the BIOS (through __dpmi_int) are answered here,
  * and each one that changes the machine is written down in a log, in

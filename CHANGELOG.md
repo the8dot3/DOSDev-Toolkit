@@ -1,5 +1,11 @@
 # Changes
 
+## 0.3.1 (2026-11-29)
+
+- TK is under the zlib licence, in place of the GNU General Public
+  License: any program may be built on it, under any licence. Each of
+  TK's files says so in its first line. Nothing else changed.
+
 ## 0.3 (2026-11-29)
 
 What DS, the DOSDev Shell, needed to move onto TK (DS 0.3 is built on

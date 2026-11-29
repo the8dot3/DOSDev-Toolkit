@@ -1,3 +1,4 @@
+/* Part of TK, the DOSDev Toolkit. zlib licence: see LICENSE. */
 /* TK's own tests: each part of the library, driven by scripted keys and
  * mouse on the stand-in screen (host/TKHOST.C), checking real cells and
  * colours. One function a section, called in order from main at the end.

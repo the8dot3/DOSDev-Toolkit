@@ -1,3 +1,4 @@
+/* Part of TK, the DOSDev Toolkit. zlib licence: see LICENSE. */
 /* HELLO - a first program on the DOSDev Toolkit (TK). It lists the files
  * in the folder it starts in. Enter tells the size of the file lit,
  * File > Open finds a file anywhere, F1 shows a manual, Alt+X leaves.
