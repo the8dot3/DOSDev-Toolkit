@@ -134,7 +134,9 @@ void tk_window(int r, int c, int h, int w, const char *title, int focus);
  * w - 4 is cut. */
 void tk_window_foot(int r, int c, int h, int w, const char *text);
 /* Show the cells on the screen, and the cursor at row, col: cursor 0
- * hidden, 1 a line, 2 a block. Only what changed is written. */
+ * hidden, 1 a line, 2 a block. Only what changed is written. The mouse
+ * pointer is shown too: TK draws it, in every screen size, as the cell
+ * under the mouse with its colours swapped; it is never in tk_cells. */
 void tk_show(int row, int col, int cursor);
 
 /* Box-drawing characters (code page 437). */
@@ -157,7 +159,8 @@ void tk_show(int row, int col, int cursor);
 /* ==== character shapes (TKSCREEN.C) ============================================= */
 /* On a VGA, a program can give up to 32 characters shapes of its own, for
  * small pictures such as icons. dots16 holds 16 bytes for each character
- * (25 lines), dots8 8 bytes for each (50 lines): one byte a row, the
+ * (screens of up to 30 rows: the 8 by 16 font), dots8 8 bytes for each
+ * (more rows: 43, 50, 60, the 8 by 8 font): one byte a row, the
  * leftmost dot in the top bit, character i's rows from dots16[16 * i].
  * Either may be NULL: at that height the display's own shapes stay.
  * TK keeps a copy, and gives the shapes again whenever the screen is set
@@ -280,9 +283,31 @@ void tk_status(const char *left, const char *right);
  * When they do not all fit, the last parts are dropped, whole, until the
  * rest do; a first part longer than the room is cut. */
 void tk_status_parts(const char *const *parts, int n, const char *right);
-/* 25 or 50 lines (on a VGA): returns how many the screen has now (as
- * before if it can't). The cells are made again, and the shapes given
- * again; the program should draw everything. */
+/* ==== screen sizes (TKMAIN.C) ===================================================== */
+/* A text screen's size, in characters, and how the display makes it
+ * ("VGA, the 8 by 16 font", "VESA text mode 10Ch", "as DOS had it"). */
+typedef struct { int rows, cols; char how[40]; } TK_Size;
+#define TK_MAX_SIZES 12
+/* The sizes this display can show, at most max of them, into out; returns
+ * how many. On a VGA: 80 x 25, 80 x 43 and 80 x 50; with a VESA BIOS, the
+ * text modes 108h to 10Ch it lists and can show (80 x 60, 132 x 25, 43,
+ * 50, 60); DOS's own size is always among them. */
+int  tk_sizes(TK_Size *out, int max);
+/* Change the screen to cols x rows, one of tk_sizes. Returns 0 if the
+ * screen is that size now, or -1: not one of tk_sizes, or the display
+ * would not (then it is DOS's own size again). Either way the cells are
+ * made again at the size the screen has, the shapes given again, and
+ * the program should draw everything. The size lasts while TK has the
+ * screen: DOS gets its own back around tk_exec (and the program's comes
+ * back after) and on every way out. */
+int  tk_set_size(int cols, int rows);
+/* A ready-made dialog: the sizes in a list, the one now marked; Enter
+ * changes to the one lit. Returns 0 if the screen is the size chosen, -1
+ * for Esc, or if the change failed (a message then says so). In a menu:
+ *     { "Screen ~s~ize...", "", 0, CMD_SIZE }   and   tk_pick_size();   */
+int  tk_pick_size(void);
+/* 25 or 50 lines, as in 0.1: tk_set_size(tk_cols, lines). Returns how many
+ * lines the screen has now. */
 int  tk_lines(int lines);
 
 /* ==== the menu bar (TKMENU.C) ===================================================== */
@@ -472,6 +497,15 @@ void tk_plat_show(const unsigned short *cells, int row, int col, int cursor);
 int  tk_plat_key(void);                /* waits for a key or a mouse event (tk_mouse) */
 int  tk_plat_pending(void);            /* 1 if a key is waiting */
 int  tk_plat_peek(void);               /* that key, not taken, or TK_NONE */
+/* One cell straight to the screen, outside tk_plat_show: the mouse
+ * pointer as it moves, and the cell it leaves. */
+void tk_plat_cell(int row, int col, unsigned short cell);
+/* For the platforms: the mouse is now at row, col (each time it moves,
+ * with or without an event); TK's pointer follows it. And: the platform
+ * has lost track of it (a new screen), so no pointer is drawn until the
+ * mouse says where it is. */
+void tk_pointer(int row, int col);
+void tk_pointer_lost(void);
 long tk_plat_ms(void);                 /* a clock in milliseconds (DOS: in 55 ms steps) */
 /* The 16 text colours as these R, G, B values (8-bit, colour 0 first);
  * NULL puts back the colours the platform found. */
@@ -481,7 +515,10 @@ void tk_plat_palette(const unsigned char rgb[48]);
  * be put back. 0, or -1 if the display can't. */
 int  tk_plat_shapes(const unsigned char *codes, const unsigned char *dots, int n, int height);
 void tk_plat_shapes_done(void);        /* the kept shapes back; nothing if none. Safe twice */
-int  tk_plat_lines(int lines);         /* 25 or 50: returns the lines the screen has now */
+int  tk_plat_sizes(TK_Size *out, int max);   /* as tk_sizes */
+/* The screen to cols x rows: 0, or -1 (then at DOS's own size). After it,
+ * tk_plat_rows and tk_plat_cols say the size the screen has. */
+int  tk_plat_set_size(int cols, int rows);
 /* Every entry of a folder but . and .., one call of each for each; each
  * returns 1 to stop early. 0, or -1 if the folder can't be read. On DOS a
  * drive that isn't ready just fails: DOS never asks "Abort, Retry, Fail". */

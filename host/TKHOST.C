@@ -17,6 +17,7 @@ int t_passes, t_fails;
 /* Two keys the program never sees: the script's own. */
 #define T_SNAP 0x10000
 #define T_WAIT 0x10001
+#define T_MOVE 0x10002
 
 #define MAXKEYS 100000
 static int keyq[MAXKEYS];
@@ -35,7 +36,8 @@ int t_shapes_ok, t_shape_calls, t_shape_n, t_shape_height, t_shape_dones, t_shap
 unsigned char t_shape_codes[64], t_shape_dots[64 * 16];
 int t_lines_ok = 1, t_lines_calls;
 int t_report_fd = -1;
-static int want_lines;                 /* the lines last set: a program "run" leaves them so */
+static int dos_rows = 25, dos_cols = 80;   /* the size the screen had at tk_plat_init */
+static int own_rows, own_cols;         /* the size set with tk_plat_set_size; 0: DOS's */
 
 static void report(const char *s)
 {
@@ -124,6 +126,13 @@ void t_wheel(int row, int col, int dir)
     t_key(dir);
 }
 
+void t_move(int row, int col)
+{
+    t_key(T_MOVE);
+    t_key(row);
+    t_key(col);
+}
+
 void t_wait(int ms)
 {
     t_key(T_WAIT);
@@ -145,6 +154,7 @@ void t_reset(void)
     t_chdir_last[0] = 0;
     t_run_hook = NULL;
     t_rename_fail = 0;
+    t_size_fail = 0;
     t_rows = 25;
     t_cols = 80;
     t_ms += 1000;
@@ -217,13 +227,17 @@ void t_use_snap(void)
 int tk_plat_init(void)
 {
     t_inits++;
-    want_lines = 0;
+    dos_rows = t_rows;
+    dos_cols = t_cols;
+    own_rows = own_cols = 0;
     return t_init_fail ? -1 : 0;
 }
 
 void tk_plat_done(void)
 {
     t_dones++;
+    t_rows = dos_rows;                 /* as TKDOS.C: DOS's own size back */
+    t_cols = dos_cols;
     report("D");
 }
 
@@ -242,9 +256,19 @@ int tk_plat_peek(void)
     int i = t_kpos;
     if (!t_batch)
         return TK_NONE;
-    while (i < t_nkeys && (keyq[i] == T_SNAP || keyq[i] == T_WAIT))
-        i += keyq[i] == T_WAIT ? 2 : 1;
+    while (i < t_nkeys && (keyq[i] == T_SNAP || keyq[i] == T_WAIT || keyq[i] == T_MOVE))
+        i += keyq[i] == T_WAIT ? 2 : keyq[i] == T_MOVE ? 3 : 1;
     return i < t_nkeys && keyq[i] != TK_MOUSE ? keyq[i] : TK_NONE;
+}
+
+int t_cell_writes;
+
+void tk_plat_cell(int row, int col, unsigned short cell)
+{
+    if (row < 0 || row >= t_rows || col < 0 || col >= t_cols)
+        return;
+    t_screen[row * t_cols + col] = cell;
+    t_cell_writes++;
 }
 
 void tk_plat_show(const unsigned short *cells, int row, int col, int cursor)
@@ -271,10 +295,16 @@ int tk_plat_key(void)
             t_ms += keyq[t_kpos++];
             continue;
         }
+        if (k == T_MOVE) {             /* as TKDOS.C: the pointer follows, no event */
+            int r = keyq[t_kpos++], c = keyq[t_kpos++];
+            tk_pointer(r, c);
+            continue;
+        }
         if (k == TK_MOUSE) {
             tk_mouse.event = keyq[t_kpos++];
             tk_mouse.row = keyq[t_kpos++];
             tk_mouse.col = keyq[t_kpos++];
+            tk_pointer(tk_mouse.row, tk_mouse.col);
             tk_mouse.wheel = tk_mouse.event == TK_WHEEL ? keyq[t_kpos++] : 0;
             if (tk_mouse.event == TK_PRESS)
                 tk_mouse.event = tk_mouse_press(tk_mouse.row, tk_mouse.col);
@@ -326,17 +356,59 @@ void tk_plat_shapes_done(void)
     report("S");
 }
 
-/* As on a VGA, a change of lines puts the display's own shapes back. */
-int tk_plat_lines(int lines)
+/* The sizes a display like DOSBox-X's S3 offers. Without t_lines_ok, only
+ * the size the screen had (as a display that can't change). */
+static const TK_Size host_sizes[] = {
+    { 25, 80, "VGA, the 8 by 16 font" }, { 43, 80, "VGA, 8 by 8 font, 350 lines" }, { 50, 80, "VGA, 8 by 8 font, 400 lines" },
+    { 60, 80, "VESA text mode 108h" }, { 25, 132, "VESA text mode 109h" }, { 43, 132, "VESA text mode 10Ah" },
+    { 50, 132, "VESA text mode 10Bh" }, { 60, 132, "VESA text mode 10Ch" },
+};
+int t_size_fail;
+
+int tk_plat_sizes(TK_Size *out, int max)
 {
-    t_lines_calls++;
-    if (t_lines_ok && (lines == 25 || lines == 50)) {
-        if (lines != t_rows)
-            t_shapes_live = 0;
-        t_rows = lines;
-        want_lines = lines;
+    int n = 0, i, listed = 0;
+    if (t_lines_ok)
+        for (i = 0; i < (int)(sizeof host_sizes / sizeof host_sizes[0]); i++)
+            if (host_sizes[i].rows == dos_rows && host_sizes[i].cols == dos_cols)
+                listed = 1;
+    if (!listed && n < max) {
+        out[n].rows = dos_rows;
+        out[n].cols = dos_cols;
+        snprintf(out[n].how, sizeof out[n].how, "as DOS had it");
+        n++;
     }
-    return t_rows;
+    for (i = 0; t_lines_ok && i < (int)(sizeof host_sizes / sizeof host_sizes[0]) && n < max; i++)
+        out[n++] = host_sizes[i];
+    return n;
+}
+
+/* As TKDOS.C: a size not offered changes nothing; a change that fails
+ * (t_size_fail) leaves DOS's own size; a change of size puts the
+ * display's own shapes back. */
+int tk_plat_set_size(int cols, int rows)
+{
+    TK_Size v[16];
+    int n = tk_plat_sizes(v, 16), i, ok = -1;
+    t_lines_calls++;
+    for (i = 0; i < n; i++)
+        if (v[i].rows == rows && v[i].cols == cols)
+            ok = 0;
+    if (ok)
+        return -1;
+    if (t_size_fail) {
+        t_size_fail = 0;
+        rows = dos_rows;
+        cols = dos_cols;
+        ok = -1;
+    }
+    if (rows != t_rows || cols != t_cols)
+        t_shapes_live = 0;
+    t_rows = rows;
+    t_cols = cols;
+    own_rows = rows == dos_rows && cols == dos_cols ? 0 : rows;
+    own_cols = own_rows ? cols : 0;
+    return ok;
 }
 
 /* ---- folders and files --------------------------------------------------------- */
@@ -490,7 +562,7 @@ int tk_plat_run(const char *cmd, int flags)
     if (t_run_hook)
         t_run_hook(cmd);
     t_shapes_live = 0;                 /* as on DOS: a program leaves the display's own shapes */
-    if (want_lines && t_rows != want_lines)
-        t_rows = want_lines;           /* as TKDOS.C: the program's lines again */
+    t_rows = own_rows ? own_rows : dos_rows;   /* as TKDOS.C: the program's size again, */
+    t_cols = own_cols ? own_cols : dos_cols;   /* whatever the program left */
     return t_run_status;
 }

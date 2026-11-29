@@ -40,8 +40,8 @@ static int has_wheel, wheel_left;      /* a wheel the driver reports, and steps 
 static int crow = -1, ccol = -1;
 static int mode;                       /* the BIOS video mode TK found, and keeps */
 static int vga;                        /* 8 a colour VGA, 7 a mono one (INT 10h AX=1A00h), else 0 */
-static int want_lines;                 /* the lines TK set (tk_plat_lines), 0 if it never did */
 static int dac_reset;                  /* TK set a mode, which put the BIOS's colours in the DAC */
+static int prow = -1, pcol = -1;       /* where the mouse was last said to be, for TK's pointer */
 
 /* The BIOS data area, at segment 40h. */
 #define BIOS_SHIFT    0x417            /* Shift, Ctrl, Alt ... */
@@ -98,16 +98,26 @@ static unsigned char pal_found[48];    /* their colours when TK first changed th
 static unsigned char pal_want[48];     /* TK's colours (8-bit), while it has some */
 static int pal_known, pal_wanted, pal_shown;
 
-static void pal_learn(void)
+/* Which DAC register each text colour uses: a mode set may change it. */
+static void pal_map(void)
 {
     __dpmi_regs r;
     int i;
     for (i = 0; i < 16; i++) {
         memset(&r, 0, sizeof r);
-        r.x.ax = 0x1007;               /* which DAC register a text colour uses */
+        r.x.ax = 0x1007;
         r.h.bl = (unsigned char)i;
         bios(0x10, &r);
         pal_dac[i] = r.h.bh;
+    }
+}
+
+static void pal_learn(void)
+{
+    __dpmi_regs r;
+    int i;
+    pal_map();
+    for (i = 0; i < 16; i++) {
         memset(&r, 0, sizeof r);
         r.x.ax = 0x1015;               /* what colour it holds */
         r.x.bx = pal_dac[i];
@@ -266,8 +276,6 @@ int tk_plat_shapes(const unsigned char *codes, const unsigned char *dots, int n,
         return -1;
     if (sh_live && (n != sh_n || height != sh_height || memcmp(codes, sh_codes, n)))
         tk_plat_shapes_done();
-    if (has_mouse)
-        mouse_call(2, NULL, NULL, NULL);
     if (!sh_live) {                    /* what they were, before TK's first change */
         font_get(codes, n, height, sh_orig);
         memcpy(sh_codes, codes, n);
@@ -280,8 +288,6 @@ int tk_plat_shapes(const unsigned char *codes, const unsigned char *dots, int n,
     sh_live = 1;
     for (i = 0; i < n; i++)
         font_put(codes[i], dots + i * height, height);
-    if (has_mouse)
-        mouse_call(1, NULL, NULL, NULL);
     return 0;
 }
 
@@ -293,12 +299,8 @@ void tk_plat_shapes_done(void)
     sh_live = 0;
     if (_farpeekw(_dos_ds, BIOS_POINTS) != sh_height)
         return;                        /* another font since: the BIOS's own shapes */
-    if (has_mouse)                     /* the pointer off while the font changes, as plat_shapes does */
-        mouse_call(2, NULL, NULL, NULL);
     for (i = 0; i < sh_n; i++)
         font_put(sh_codes[i], sh_orig + i * sh_height, sh_height);
-    if (has_mouse)
-        mouse_call(1, NULL, NULL, NULL);
 }
 
 /* A VGA? INT 10h AX=1A00h answers AL=1Ah, and the display in BL. */
@@ -311,30 +313,215 @@ static int find_vga(void)
     return r.h.al == 0x1A && (r.h.bl == 7 || r.h.bl == 8) ? r.h.bl : 0;
 }
 
-/* The text mode TK found, again, at 25 lines or (with the BIOS's 8x8
- * font) 50. Setting a mode puts the BIOS's colours in the DAC, so the
- * colours DOS had are learnt first, to be put back. */
-static void set_lines(int lines)
+/* ---- the screen's size -----------------------------------------------------------
+ * A text screen's size is counted in characters. A VGA shows 80 columns
+ * in 400 scan lines (or 350): with its 8 by 16 font that is 25 rows, with
+ * the 8 by 8 font 50 rows (43 in 350 lines). A card with a VESA BIOS may
+ * have text modes of its own (108h is 80 by 60; 109h to 10Ch are 132
+ * columns by 25, 43, 50 and 60): it lists the ones it has. This is DE
+ * 0.8.1's code (SHARED.md). */
+static int dos_rows, dos_cols, dos_font, dos_vesa;   /* the screen DOS had */
+static int own_rows, own_cols;         /* the program's own size; 0: DOS's */
+static int changed;                    /* the card is in TK's mode, not DOS's */
+static TK_Size found[12];
+static int found_mode[12], nfound = -1;   /* 3: the VGA's, 100h and up: VESA's, -1: DOS's own */
+
+/* A VGA text mode: so many scan lines, then a font of 8, 14 or 16 lines. */
+static void vga_text(int vmode, int lines, int font)
 {
     __dpmi_regs r;
-    if (!pal_known)
-        pal_learn();
     memset(&r, 0, sizeof r);
-    r.h.al = (unsigned char)(mode & 0x7F);   /* AH = 0: set the mode */
+    r.h.ah = 0x12;
+    r.h.bl = 0x30;                     /* the scan lines the next mode set gives */
+    r.h.al = (unsigned char)(lines <= 200 ? 0 : lines <= 350 ? 1 : 2);
     bios(0x10, &r);
-    if (lines > 25) {
-        memset(&r, 0, sizeof r);
-        r.x.ax = 0x1112;               /* the 8x8 font, 50 rows on a VGA */
-        r.h.bl = 0;
-        bios(0x10, &r);
-    }
-    sh_live = 0;
-    dac_reset = 1;
+    memset(&r, 0, sizeof r);
+    r.h.al = (unsigned char)(vmode & 0x7F);   /* AH 0: set the mode */
+    bios(0x10, &r);
+    memset(&r, 0, sizeof r);
+    r.x.ax = font == 8 ? 0x1112 : font == 14 ? 0x1111 : 0x1114;   /* the BIOS's font of that height */
+    bios(0x10, &r);
 }
 
-/* TK's screen, from nothing, when TK starts. */
+static int vesa_set(int vmode)
+{
+    __dpmi_regs r;
+    memset(&r, 0, sizeof r);
+    r.x.ax = 0x4F02;
+    r.x.bx = (unsigned short)vmode;
+    bios(0x10, &r);
+    return r.x.ax == 0x004F;
+}
+
+static int vesa_now(void)              /* the VESA mode now, or 0 */
+{
+    __dpmi_regs r;
+    memset(&r, 0, sizeof r);
+    r.x.ax = 0x4F03;
+    bios(0x10, &r);
+    return r.x.ax == 0x004F && (r.x.bx & 0x3FFF) >= 0x100 ? r.x.bx & 0x3FFF : 0;
+}
+
+static void add_size(int r, int c, int vmode, const char *how)
+{
+    if (nfound < (int)(sizeof found / sizeof found[0]) && r * c <= MAXCELLS) {
+        found[nfound].rows = r;
+        found[nfound].cols = c;
+        snprintf(found[nfound].how, sizeof found[0].how, "%s", how);
+        found_mode[nfound++] = vmode;
+    }
+}
+
+/* What this display offers: the VGA's three sizes, and the VESA text modes
+ * the card lists (INT 10h 4F00h) and says it can show (4F01h). */
+static void find_sizes(void)
+{
+    static const struct { int vmode, rows, cols; } vesa[] = {
+        { 0x108, 60, 80 }, { 0x109, 25, 132 }, { 0x10A, 43, 132 }, { 0x10B, 50, 132 }, { 0x10C, 60, 132 } };
+    unsigned short list[256];
+    unsigned char info[20];
+    __dpmi_regs r;
+    unsigned long at;
+    int n = 0, i, k, dos_listed = 0;
+    nfound = 0;
+    if (vga && (mode & 0x7F) == 3) {
+        add_size(25, 80, 3, "VGA, the 8 by 16 font");
+        add_size(43, 80, 3, "VGA, 8 by 8 font, 350 lines");
+        add_size(50, 80, 3, "VGA, 8 by 8 font, 400 lines");
+    }
+    memset(info, 0, sizeof info);
+    dosmemput(info, 4, __tb);
+    memset(&r, 0, sizeof r);
+    r.x.ax = 0x4F00;                   /* the VESA BIOS: is there one, and its modes */
+    r.x.es = (unsigned short)(__tb >> 4);
+    r.x.di = (unsigned short)(__tb & 15);
+    bios(0x10, &r);
+    if (r.x.ax == 0x004F) {
+        dosmemget(__tb, 18, info);
+        if (!memcmp(info, "VESA", 4)) {
+            /* the list is a far pointer, segment:offset; read it before
+             * 4F01h writes over the transfer buffer, where it may be */
+            at = (unsigned long)(info[16] | info[17] << 8) * 16 + (info[14] | info[15] << 8);
+            while (n < 255 && (list[n] = _farpeekw(_dos_ds, at + 2 * n)) != 0xFFFF)
+                n++;
+        }
+    }
+    for (i = 0; i < (int)(sizeof vesa / sizeof vesa[0]); i++)
+        for (k = 0; k < n; k++)
+            if (list[k] == vesa[i].vmode) {
+                memset(&r, 0, sizeof r);
+                r.x.ax = 0x4F01;       /* about this mode */
+                r.x.cx = (unsigned short)vesa[i].vmode;
+                r.x.es = (unsigned short)(__tb >> 4);
+                r.x.di = (unsigned short)(__tb & 15);
+                bios(0x10, &r);
+                dosmemget(__tb, 2, info);
+                /* bit 0: the card can show it now; bit 4 clear: text */
+                if (r.x.ax == 0x004F && (info[0] & 1) && !(info[0] & 0x10)) {
+                    char how[40];
+                    snprintf(how, sizeof how, "VESA text mode %Xh", vesa[i].vmode);
+                    add_size(vesa[i].rows, vesa[i].cols, vesa[i].vmode, how);
+                }
+                break;
+            }
+    for (i = 0; i < nfound; i++)
+        if (found[i].rows == dos_rows && found[i].cols == dos_cols)
+            dos_listed = 1;
+    if (!dos_listed && nfound < (int)(sizeof found / sizeof found[0])) {
+        memmove(found + 1, found, nfound * sizeof found[0]);
+        memmove(found_mode + 1, found_mode, nfound * sizeof found_mode[0]);
+        found[0].rows = dos_rows;
+        found[0].cols = dos_cols;
+        snprintf(found[0].how, sizeof found[0].how, "as DOS had it");
+        found_mode[0] = -1;
+        nfound++;
+    }
+}
+
+/* A mode set loses the program's shapes and loads the VGA's own colours. */
+static void mode_was_set(void)
+{
+    sh_live = 0;
+    dac_reset = 1;
+    pal_map();
+}
+
+/* DOS's own size and font back, if TK changed them. */
+static void size_back(void)
+{
+    if (!changed)
+        return;
+    changed = 0;
+    if (!dos_vesa || !vesa_set(dos_vesa))
+        vga_text(mode, dos_rows * dos_font, dos_font);
+    mode_was_set();
+}
+
+/* The program's own size, if one was chosen: 0 if the screen is that now.
+ * If the card won't, DOS's size is put back and the choice forgotten. */
+static int size_own(void)
+{
+    int i;
+    if (!own_rows || changed)
+        return 0;
+    for (i = 0; i < nfound; i++)
+        if (found[i].rows == own_rows && found[i].cols == own_cols && found_mode[i] > 0) {
+            if (!pal_known)
+                pal_learn();           /* DOS's colours, before a mode set loses them */
+            changed = 1;
+            if (found_mode[i] >= 0x100) {
+                if (!vesa_set(found_mode[i]))
+                    break;
+            } else
+                vga_text(3, own_rows == 43 ? 350 : 400, own_rows == 25 ? 16 : 8);
+            mode_was_set();
+            if (ScreenRows() == own_rows && ScreenCols() == own_cols)
+                return 0;
+            break;
+        }
+    size_back();
+    own_rows = own_cols = 0;
+    return -1;
+}
+
+int tk_plat_sizes(TK_Size *out, int max)
+{
+    int i;
+    if (nfound < 0)
+        find_sizes();
+    for (i = 0; i < nfound && i < max; i++)
+        out[i] = found[i];
+    return i;
+}
+
+static void take_screen(void);
+
+int tk_plat_set_size(int c, int r)
+{
+    int i, ok = -1;
+    if (nfound < 0)
+        find_sizes();
+    for (i = 0; i < nfound; i++)
+        if (found[i].rows == r && found[i].cols == c)
+            ok = 0;
+    if (ok)
+        return -1;
+    own_rows = own_cols = 0;
+    size_back();
+    if (r != dos_rows || c != dos_cols) {
+        own_rows = r;
+        own_cols = c;
+        ok = size_own();
+    }
+    take_screen();                     /* whatever happened: the size the card has now */
+    return ok;
+}
+
+/* TK's screen, from nothing: when TK starts, after a size change, and
+ * after a program ran. The program's own size again first. */
 static void take_screen(void)
 {
+    size_own();
     rows = ScreenRows();
     cols = ScreenCols();
     free(shown);
@@ -353,19 +540,22 @@ static void take_screen(void)
          * don't answer, and the wheel is never reported. */
         int bx = 0, cx = 0, dx = 0;
         has_wheel = (mouse_call(0x11, &bx, &cx, &dx) & 0xFFFF) == 0x574D && (cx & 1);
-        /* In text mode the driver counts 8 to a cell, across and down,
-         * whatever the font's height, so a row is y / 8 at 50 lines too;
-         * but a driver may keep 25 lines' range (0-199) after a change of
-         * font, so the range is set to the screen's. */
+        /* The whole screen, eight virtual pixels to a cell across and
+         * down, whatever the driver takes the mode to be (it may not know
+         * a VESA one). */
         cx = 0;
         dx = cols * 8 - 1;
         mouse_call(7, NULL, &cx, &dx);
         cx = 0;
         dx = rows * 8 - 1;
         mouse_call(8, NULL, &cx, &dx);
-        mouse_call(1, NULL, NULL, NULL);
+        /* The driver's own pointer stays hidden (a reset hides it): it
+         * draws one only in the BIOS's text modes, not in VESA ones, so
+         * TK draws its own in every size (tk_pointer, TKSCREEN.C). */
     }
     buttons = 0;
+    prow = pcol = -1;
+    tk_pointer_lost();
 }
 
 /* ---- DOS's critical errors -------------------------------------------------------- */
@@ -426,6 +616,12 @@ int tk_plat_init(void)
         return -1;
     mode = _farpeekb(_dos_ds, BIOS_MODE);
     vga = find_vga();
+    dos_rows = ScreenRows();
+    dos_cols = ScreenCols();
+    dos_font = _farpeekw(_dos_ds, BIOS_POINTS);
+    dos_vesa = vesa_now();
+    own_rows = own_cols = changed = 0;
+    nfound = -1;
     keep_user_screen();
     crit_install();
     ctrl_c_was = __djgpp_set_ctrl_c(0);
@@ -433,30 +629,15 @@ int tk_plat_init(void)
     return 0;
 }
 
-int tk_plat_lines(int lines)
-{
-    if (!vga || (mode & 0x7F) != 3 || (lines != 25 && lines != 50) || !text_mode())
-        return rows;
-    if (lines != ScreenRows()) {
-        if (has_mouse)
-            mouse_call(2, NULL, NULL, NULL);
-        set_lines(lines);
-        take_screen();
-    }
-    want_lines = lines;
-    return rows;
-}
-
-/* Give the screen back to DOS, as it was: the shapes, the number of lines
- * (which TK changes only in its own mode, 3), the colours, the cursor,
- * and what DOS showed. */
+/* Give the screen back to DOS, as it was: the shapes, DOS's own size and
+ * font, the colours, the cursor, and what DOS showed. The driver's mouse
+ * pointer stays hidden; TK's own is gone with TK's screen. */
 static void give_screen(void)
 {
     if (has_mouse)
         mouse_call(2, NULL, NULL, NULL);
     tk_plat_shapes_done();
-    if (want_lines && ScreenRows() != user_rows && (mode & 0x7F) == 3)
-        set_lines(user_rows > 25 ? 50 : 25);
+    size_back();
     blink(1);
     pal_show(0);
     cursor_shape(0x0607);
@@ -475,25 +656,19 @@ void tk_plat_done(void)
 int tk_plat_rows(void) { return rows; }
 int tk_plat_cols(void) { return cols; }
 
-/* Only the rows that changed are written; the mouse pointer is taken off
- * the screen while they are, as the mouse driver asks. */
+/* Only the rows that changed are written. (TK's mouse pointer is in the
+ * cells given; the driver's is never shown, so there is no hiding it.) */
 void tk_plat_show(const unsigned short *cells, int row, int col, int cursor)
 {
-    int r, hidden = 0, n = cols * 2;
+    int r, n = cols * 2;
     for (r = 0; r < rows; r++) {
         const unsigned short *line = cells + r * cols;
         if (shown && !memcmp(shown + r * cols, line, n))
             continue;
-        if (has_mouse && !hidden) {
-            mouse_call(2, NULL, NULL, NULL);
-            hidden = 1;
-        }
         ScreenUpdateLine(line, r);
         if (shown)
             memcpy(shown + r * cols, line, n);
     }
-    if (hidden)
-        mouse_call(1, NULL, NULL, NULL);
     if (cursor != shape) {
         cursor_shape(cursor == 0 ? 0x2000 : cursor == 2 ? 0x0007 : 0x0607);
         shape = cursor;
@@ -503,6 +678,17 @@ void tk_plat_show(const unsigned short *cells, int row, int col, int cursor)
         crow = row;
         ccol = col;
     }
+}
+
+/* One cell, straight into the text screen's memory: TK's pointer as it
+ * moves, and the cell it leaves. */
+void tk_plat_cell(int row, int col, unsigned short cell)
+{
+    if (row < 0 || row >= rows || col < 0 || col >= cols)
+        return;
+    _farpokew(_dos_ds, ScreenPrimary + 2 * (row * cols + col), cell);
+    if (shown)
+        shown[row * cols + col] = cell;
 }
 
 /* What INT 16h AH=12h would say about Shift and Ctrl, read straight from
@@ -653,6 +839,13 @@ int tk_plat_key(void)
             b &= 0xFF;
             row = y / 8;
             col = x / 8;
+            if (row > rows - 1) row = rows - 1;
+            if (col > cols - 1) col = cols - 1;
+            if (row != prow || col != pcol) {
+                prow = row;            /* it moved: TK's pointer follows, two cells written */
+                pcol = col;
+                tk_pointer(row, col);
+            }
             tk_mouse.wheel = 0;
             if ((b & 1) != (buttons & 1)) {
                 buttons = b;
@@ -715,18 +908,12 @@ static void leave_screen(void)
  * every cell. TK gives its character shapes again itself (tk_screen_again). */
 static void come_back(void)
 {
-    if (_farpeekb(_dos_ds, BIOS_MODE) != mode) {
-        __dpmi_regs r;
+    if (_farpeekb(_dos_ds, BIOS_MODE) != mode || ScreenRows() != dos_rows || ScreenCols() != dos_cols) {
         if (!pal_known)
             pal_learn();
-        memset(&r, 0, sizeof r);
-        r.h.al = (unsigned char)mode;  /* AH = 0: set the mode */
-        bios(0x10, &r);
-        sh_live = 0;
-        dac_reset = 1;
+        changed = 1;                   /* the program left another mode or size: DOS's again, */
+        size_back();                   /* then the program's own (take_screen) */
     }
-    if (want_lines && vga && (mode & 0x7F) == 3 && ScreenRows() != want_lines)
-        set_lines(want_lines);
     take_screen();
     crit_install();
 }

@@ -64,10 +64,6 @@ int tk_init(const TK_App *app)
     was_int = signal(SIGINT, SIG_IGN);
     for (i = 0; i < NCRASH; i++)
         was[i] = signal(crash_signals[i], crashed);
-    /* So the platform knows the lines, and puts them back after a program
-     * that leaves others. */
-    if (tk_plat_rows() == 25 || tk_plat_rows() == 50)
-        tk_plat_lines(tk_plat_rows());
     tk_screen_again();
     tk_theme_set(0);
     return 0;
@@ -322,13 +318,54 @@ int tk_running(void)
     return running;
 }
 
-/* ---- the screen's lines, and other programs ------------------------------------------------- */
+/* ---- screen sizes, and other programs ------------------------------------------------------ */
+
+int tk_sizes(TK_Size *out, int max)
+{
+    return tk_plat_sizes(out, max);
+}
+
+/* Failed or not, the cells follow the size the screen has now: a change
+ * that fails leaves DOS's own size (DE 0.8's review found the cells left
+ * at the old size). */
+int tk_set_size(int cols, int rows)
+{
+    int r = tk_plat_set_size(cols, rows);
+    tk_screen_again();
+    return r == 0 && tk_rows == rows && tk_cols == cols ? 0 : -1;
+}
 
 int tk_lines(int lines)
 {
-    tk_plat_lines(lines);
-    tk_screen_again();
+    tk_set_size(tk_cols, lines);
     return tk_rows;
+}
+
+int tk_pick_size(void)
+{
+    TK_Size v[TK_MAX_SIZES];
+    char names[TK_MAX_SIZES][64], msg[120];
+    const char *items[TK_MAX_SIZES];
+    int n = tk_sizes(v, TK_MAX_SIZES), i, now = 0, k;
+    for (i = 0; i < n; i++) {
+        int here = v[i].rows == tk_rows && v[i].cols == tk_cols;
+        if (here)
+            now = i;
+        snprintf(names[i], sizeof names[i], "%s %3d x %-2d  %s", here ? "\x10" : " ", v[i].cols, v[i].rows, v[i].how);
+        items[i] = names[i];
+    }
+    k = tk_pick("Screen size", items, n, now, -1, -1);
+    if (k < 0)
+        return -1;
+    if (k == now)
+        return 0;
+    if (tk_set_size(v[k].cols, v[k].rows)) {
+        snprintf(msg, sizeof msg, "This display could not change to %d x %d. The screen is %d x %d.", v[k].cols, v[k].rows,
+                 tk_cols, tk_rows);
+        tk_message("Screen size", msg);
+        return -1;
+    }
+    return 0;
 }
 
 /* The display's own shapes for the program; TKDOS.C gives it the rest of

@@ -12,3 +12,4 @@ void outportb(unsigned short _port, unsigned char _data);
 void outportw(unsigned short _port, unsigned short _data);
 /* (DJGPP declares this one in <sys/stat.h>.) */
 void _fixpath(const char *_in, char *_out);
+extern unsigned long ScreenPrimary;   /* (DJGPP: where the text screen is, for _farpokew) */

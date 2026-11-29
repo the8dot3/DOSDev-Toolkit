@@ -32,6 +32,10 @@ void t_key(int k);                     /* queue one key */
 void t_mouse(int event, int row, int col);   /* queue a mouse event (a press goes through tk_mouse_press) */
 void t_wheel(int row, int col, int dir);     /* a step of the wheel: -1 up, +1 down */
 void t_wait(int ms);                   /* the clock moves on ms before the next key */
+/* The mouse moves to row, col with no button: no event for the program,
+ * but TK's pointer follows (tk_pointer), as on DOS. */
+void t_move(int row, int col);
+extern int t_cell_writes;              /* cells written one at a time (tk_plat_cell): the pointer */
 /* Forget what the last test left: the keys, the counts, the screen, the
  * failures the platform was told to make. The clock moves on a second, so
  * no press makes a double one with the last test's. */
@@ -60,7 +64,10 @@ extern int t_pal_calls, t_pal_set, t_pal_restores;
 extern unsigned char t_pal[48];
 extern int t_shapes_ok, t_shape_calls, t_shape_n, t_shape_height, t_shape_dones, t_shapes_live;
 extern unsigned char t_shape_codes[64], t_shape_dots[64 * 16];
-extern int t_lines_ok, t_lines_calls;
+/* t_lines_ok: the display offers the eight sizes of DOSBox-X's S3 (else
+ * only DOS's own); t_lines_calls counts tk_plat_set_size; t_size_fail: the
+ * next change fails, leaving DOS's size, as on DOS. */
+extern int t_lines_ok, t_lines_calls, t_size_fail;
 /* When set, hears one letter for each thing put back: S for the shapes,
  * P for the colours, D for the screen. A test that crashes the program in
  * a child process reads, through a pipe, what was put back, and in what
