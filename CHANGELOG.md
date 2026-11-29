@@ -31,6 +31,28 @@ it), and DOSDev's default screen size.
   `t_dir_reads`, `t_file_opens` and `t_chdirs` count those calls.
 - `TKDOS.C` includes `<fcntl.h>` for `_use_lfn`.
 
+After the review of 0.3:
+
+- `tk_boxed`: every box and menu TK draws over the program sets it, and
+  `tk_progress` draws the program again first, so an answered question
+  never stays on the screen while a job goes on (0.3 at first redrew
+  only after its own question).
+- `tk_keys_drop()`: lets go of every key waiting, for a question in the
+  middle of a job.
+- `tk_check(argc, argv, name)`: `PROGRAM /CHECK FILE` starts and stops
+  without a key and writes "NAME ok" in FILE. HELLO uses it.
+- A message wraps at 52 columns on 80 and up to 70 on a wider screen,
+  and keeps up to `tk_rows - 9` lines (16 on 25 rows).
+- A key is looked up only in the menus' `items` tables, never by
+  calling a `build` hook, so a key makes no menu. A built menu whose
+  items have keys lists those items in `items` too.
+- `tk_pick_size` says so when its first entry can't be set;
+  `DOSDEV_SCREEN` takes `x` or `X`.
+- `tk_plat_done` empties the BIOS keyboard buffer and clears its
+  Ctrl+Break bit.
+- DOSMOCK tests `tk_plat_mkdir`, `rmdir`, `set_time`, `drive_dir` and
+  `which` finding a program.
+
 ## 0.2 (2026-11-29)
 
 - Screen sizes: `tk_sizes`, `tk_set_size(cols, rows)` and a ready-made

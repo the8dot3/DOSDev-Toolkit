@@ -107,10 +107,12 @@ Two changes are more than a name:
   file knows DOS. The first is better; it is TK 0.2's work.
 - ~~**The fault hooks.**~~ Done in 0.3: the host has `t_free`, `t_lfn`,
   `t_true_name_off`, `t_path`, `t_dir_reads`, `t_file_opens`; DS keeps
-  its own fault hooks in its `FS.C` (they are DS's tests' own). The fault hooks in DS's `FS.C` (`fs_test_rename_fail_at` and the
-  others) and the counts in `HOSTPLAT.C` (`t_file_reads`, `t_dir_reads`,
-  `t_free`, `t_lfn`, `t_true_name_off`, `t_path`) are not in TK's host
-  platform. DS's file-work tests need them.
+  its own fault hooks in its `FS.C` (they are DS's tests' own).
+  As written for 0.1: the fault hooks in DS's `FS.C`
+  (`fs_test_rename_fail_at` and the others) and the counts in
+  `HOSTPLAT.C` (`t_file_reads`, `t_dir_reads`, `t_free`, `t_lfn`,
+  `t_true_name_off`, `t_path`) are not in TK's host platform. DS's
+  file-work tests need them.
 - ~~**Menu items made when the menu opens.**~~ Done in 0.3: `TK_Menu`'s
   `build`. DS's Go menu adds one item
   for each drive, and "Your projects" inside DOSDev (`build` in

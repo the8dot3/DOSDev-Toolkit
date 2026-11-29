@@ -356,9 +356,11 @@ and that calls the menu's own `build` when it has one:
 int tk_menu_items(const TK_Menu *menu, TK_Item *out)
 ```
 
-The items' keys are found the same way (`item_key` in `TKMAIN.C` builds
-each menu to look), so a built item's Ctrl key works while its menu is
-closed. `build`'s labels must stay valid until it is called again, so a
+A key never makes a menu: `item_key` (`TKMAIN.C`) looks keys up only
+in the menus' `items` tables, so a built menu whose items have keys lists those items
+in `items` too (DS's View has Ctrl+R there). The review of 0.3 found
+that building DS's Go menu for every key cost 52 DOS calls a key press.
+`build`'s labels must stay valid until it is called again, so a
 program keeps them in static buffers. A system menu (DS's, its title the
 character F0h) is left of File; `TK_App`'s `first_menu` says which menu
 F10 lights first, so F10 still lights File.

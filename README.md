@@ -15,7 +15,7 @@ text modes).
 
 With TK, a new program with a menu bar, a window and a dialog is about
 a hundred lines. The example in this repository, `examples/HELLO.C`, is
-123 lines with its comments.
+125 lines with its comments.
 
 TK is written to be read. `TOUR.md` explains how each part works and
 why. `TK.H` says what every call does, what it returns, and how it fails.
@@ -125,13 +125,16 @@ wheel and a press of the mouse. It answers `TK_CHOSEN` for Enter, or for
 a double press on a row. `show_size` puts the size in a message box with
 `tk_message`, which waits for Enter or Esc and then returns.
 
-**`main`.** It reads the folder, takes the screen with `tk_init`, takes
-DOSDev's screen size if DOSDev set one, runs TK's main loop with
-`tk_run`, and gives the screen back with `tk_done`:
+**`main`.** It answers `HELLO /CHECK FILE` (below), reads the folder,
+takes the screen with `tk_init`, takes DOSDev's screen size if DOSDev set
+one, runs TK's main loop with `tk_run`, and gives the screen back with
+`tk_done`:
 
 ```c
     static const TK_App app = { menus, key_row, draw, command, key };
-    int cols, rows;
+    int cols, rows, st = tk_check(argc, argv, "HELLO 0.3");
+    if (st >= 0)                       /* HELLO /CHECK FILE: started, stopped, said so in FILE */
+        return st;
     tk_cwd(folder);
     read_folder();
     if (tk_init(&app)) {
@@ -156,6 +159,12 @@ takes DOSDev's, or keeps DOS's. A program that saves one (DS does, in
 `DS.INI`) sets it first, and asks `tk_size_default` only when it has
 none. In `tk_pick_size`'s list the first entry is that default; choosing
 it returns `TK_SIZE_DEFAULT`, and the program forgets its own.
+
+**`/CHECK`.** `HELLO /CHECK FILE` takes the screen and gives it back
+without waiting for a key, and writes "HELLO 0.3 ok" in FILE: a build
+runs it to see that the program it made starts (DOSDev does this for DE
+and DS). `tk_check` does it for any TK program: it returns -1 when the
+program was not started so, else the exit status.
 
 If HELLO crashes, TK still puts the screen, the colours and the character
 shapes back before DOS says what happened; and if it ends by `exit()`
