@@ -108,7 +108,7 @@ points. Each was checked first, then fixed test-first, in `369fada`
    had Ctrl+C or Ctrl+X pressed through XTest). Checked in DOSBox-X with
    the same script against DS 0.2.1 (built from `49be391`), DS 0.3 before
    and after this fix, and HELLO on TK before and after: every one shows
-   `dir^C`, and none does when no Ctrl key was pressed. So it is old, and
+   `dir^C`; DS 0.3 with no Ctrl key pressed does not. So it is old, and
    it is not in the BIOS's data: `tk_plat_done` now empties the BIOS
    keyboard buffer and clears the BIOS's Ctrl+Break bit (0040:0071 bit
    7) after putting DJGPP's Ctrl+C setting back (DOSMOCK checks the
