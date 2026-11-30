@@ -2518,7 +2518,7 @@ static void test_two_exits(void)
  * Exit. The value is back after. */
 static void test_exec_back(void)
 {
-    puts("TK 0.4 review: DOSDEV_BACK is not passed on to a program run");
+    puts("TK 0.4 review: a program run gets DOSDEV_BACK empty");
     fresh();
     setenv("DOSDEV_BACK", "1", 1);
     t_nruns = 0;
