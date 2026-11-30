@@ -236,7 +236,7 @@ each run DOS writes down the exit code and the screen's size, and the
 test checks that DOS is back at 80x25. Each run is a DOSBox-X of its
 own. On a virtual display, DOSBox-X now and then stops part way (it
 hangs while changing to the VESA size, or AUTOTYPE stops typing); the
-program then never ends, so that run is tried again, up to three times,
+program then never ends, so that run is tried again, up to five times,
 and the result names how many were. A run that ends with any other code
 than the one it should (1 to 99 too), or at a wrong size, fails at once.
 It needs docker with the image `dosdev-x` (`DOS_IMAGE`), DOSBox-X
