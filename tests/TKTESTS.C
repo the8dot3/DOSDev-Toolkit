@@ -1565,8 +1565,15 @@ static void test_paging(void)
     t_keys("<End><Snap>\n");
     CHECK(tk_pick("T", items, 40, 0, -1, -1) == 39 && t_snap_has(" I39 ") && !t_snap_has(" I00 "),
           "tk_pick: End goes to the last item, and the list scrolls to show it");
-    t_keys("<End><PgUp><Snap>\n");
-    CHECK(tk_pick("T", items, 40, 0, -1, -1) == 0 && t_snap_has(" I00 "), "...PgUp to the first");
+    t_keys("<End><PgUp>\n");
+    CHECK(tk_pick("T", items, 40, 0, -1, -1) == 21, "...PgUp goes up a page (19 rows: 18 items), as in a list (0.4)");
+    t_keys("<End><Home><Snap>\n");
+    CHECK(tk_pick("T", items, 40, 0, -1, -1) == 0 && t_snap_has(" I00 "), "...Home to the first");
+    t_keys("<PgDn><PgDn><PgDn>\n");
+    CHECK(tk_pick("T", items, 40, 0, -1, -1) == 39, "...PgDn stops at the last");
+    t_wheel(10, 40, 1);
+    t_keys("\n");
+    CHECK(tk_pick("T", items, 40, 0, -1, -1) == 3, "...the wheel moves three a step, as in a list");
     t_keys("<Down><Down><Down>\n");
     CHECK(tk_pick("T", items, 40, 37, -1, -1) == 39, "...Down stops at the last");
     book2[0] = "Long";
@@ -2410,6 +2417,65 @@ static void test_wide_message(void)
     close_screen();
 }
 
+/* ---- TK 0.4: two ways out, and keys the same in every dialog --------------------------- */
+
+static const TK_Item exit_file[] = { { "~O~pen", "", 0, 5 }, TK_MENU_LINE, TK_EXIT_ITEMS(C_EXIT), TK_MENU_END };
+static const TK_Menu exit_menus[] = { { "~F~ile", exit_file }, { NULL } };
+static const TK_App exit_app = { exit_menus, NULL, NULL, app_command, NULL };
+
+static int exit_mouse;                 /* 1: a press on File comes first */
+
+static int exit_run(const char *script)
+{
+    fresh();
+    if (exit_mouse) {
+        t_mouse(TK_PRESS, 0, 2);
+        t_mouse(TK_RELEASE, 0, 2);
+    }
+    t_keys(script);
+    tk_init(&exit_app);
+    tk_run();
+    tk_done();
+    return tk_exit_code();
+}
+
+static void test_two_exits(void)
+{
+    puts("TK 0.4: two ways out");
+    unsetenv("DOSDEV_BACK");
+    CHECK(tk_host_back() == 0, "no DOSDEV_BACK: tk_host_back is 0");
+    CHECK(exit_run("<Alt-F><Snap><Esc><Alt-X>") == 0 && t_snap_has(" Exit ") && t_snap_has("Alt+X")
+          && !t_snap_has("DOSDev") && !t_snap_has("to DOS") && ncmds == 1 && cmds[0] == C_EXIT,
+          "...the File menu has one Exit, on Alt+X; the program gets its command; code 0");
+    CHECK(exit_run("<Alt-F>x") == 0, "...File > Exit: code 0");
+    setenv("DOSDEV_BACK", "1", 1);
+    CHECK(tk_host_back() == 1, "DOSDEV_BACK=1: tk_host_back is 1");
+    CHECK(exit_run("<Alt-F><Snap><Esc><Alt-X>") == 100 && t_snap_has("Exit to DOSDev") && t_snap_has("Exit to DOS ")
+          && ncmds == 1 && cmds[0] == C_EXIT, "...Exit to DOSDev (Alt+X) and Exit to DOS; Alt+X: code 100");
+    CHECK(exit_run("<Alt-F>s") == 0 && ncmds == 1 && cmds[0] == C_EXIT,
+          "...File > Exit to DOS: the same command for the program (the bit taken off), code 0");
+    CHECK(exit_run("<Alt-F>x") == 100, "...File > Exit to DOSDev: code 100");
+    CHECK(exit_run("<F10><Down><Down><Down>\n") == 0, "...Exit to DOS through F10 and the arrows: code 0");
+    CHECK(exit_run("<Alt-F>s") == 0 && exit_run("<Alt-X>") == 100, "...after an Exit to DOS, the next Alt+X is 100 again");
+    exit_mouse = 1;
+    CHECK(exit_run("<Down><Down>\n") == 0, "...and with the mouse on the bar");
+    exit_mouse = 0;
+    setenv("DOSDEV_BACK", "0", 1);
+    CHECK(tk_host_back() == 0 && exit_run("<Alt-X>") == 0, "DOSDEV_BACK=0, or anything but 1: as outside DOSDev");
+    unsetenv("DOSDEV_BACK");
+}
+
+static void test_dialog_keys(void)
+{
+    puts("TK 0.4: Home and End in a question, as in a list or a menu");
+    open_screen();
+    t_keys("<End>\n");
+    CHECK(tk_ask("Q", "Which?", "~O~ne|~T~wo|T~h~ree", 0) == 2, "End lights the last button");
+    t_keys("<End><Home>\n");
+    CHECK(tk_ask("Q", "Which?", "~O~ne|~T~wo|T~h~ree", 2) == 0, "Home the first");
+    close_screen();
+}
+
 static void test_check(void)
 {
     char a0[] = "HELLO.EXE", a1[] = "/check", a2[] = "D:\\CHECK.TXT", a3[] = "-CHECK", a4[] = "FILE.TXT";
@@ -2497,6 +2563,8 @@ int main(int argc, char **argv)
     test_keys_drop();
     test_wide_message();
     test_check();
+    test_two_exits();
+    test_dialog_keys();
     printf("\nTK: %d passed, %d failed\n", t_passes, t_fails);
     return t_fails != 0;
 }

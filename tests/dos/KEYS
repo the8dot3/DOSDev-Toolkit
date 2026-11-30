@@ -1,0 +1,11 @@
+# Part of TK, the DOSDev Toolkit. zlib licence: see LICENSE.
+# The keys of dostest.sh's three runs of HELLO, as DOSBox-X's AUTOTYPE
+# names them. Each opens View > Screen size and takes 80x50, then 132x43
+# (the list: the default first, then 80x25, 80x43, 80x50, 80x60, 132x25,
+# 132x43 ...), opens Help > About and closes it, and leaves by the File
+# menu: x is Exit (run 1) or Exit to DOSDev (run 2), s Exit to DOS (run 3).
+SIZES="f10 right enter s home down down down enter f10 right enter s home down down down down down down enter"
+ABOUT="f10 right right enter a enter"
+RUN1="$SIZES $ABOUT f10 enter x"
+RUN2="$SIZES $ABOUT f10 enter x"
+RUN3="$SIZES $ABOUT f10 enter s"

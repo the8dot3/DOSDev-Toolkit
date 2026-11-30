@@ -1,4 +1,4 @@
-# A tour of TK 0.3
+# A tour of TK 0.4
 
 This tour is for reading beside the source. It explains how each part of
 TK works and why it is built that way. Many of the reasons are lessons
@@ -556,6 +556,19 @@ real-mode code, copied into DOS memory by `crit_install` (`TKDOS.C`),
 because DOS calls it in real mode. It is taken out while another program
 runs, so that program sees DOS's usual question, and put back after.
 
+**Two ways out (0.4).** DOSDev starts a program from its menu with
+`DOSDEV_BACK=1`, and after it ends, `IF ERRORLEVEL 100 EXIT` closes the
+DOS session when the exit code is 100. So a program needs two exits
+then: back to DOSDev, or to the DOS prompt. TK makes it hard to get half
+right. `TK_EXIT_ITEMS(cmd)` is three menu items at once: "Exit to DOSDev"
+on Alt+X and "Exit to DOS", each shown only when `tk_host_back()` is 1,
+and the plain "Exit" on Alt+X, shown only when it is 0. All three carry
+the program's own command; the "Exit to DOS" one has a bit added,
+`TK_EXIT_DOS`, which `tk_item_cmd` notes and takes off before the
+program's `command` sees it. So the program has one place that leaves
+(saving what it must, then `tk_quit`), and `tk_exit_code` turns the
+choice into 100 or 0 for `main` to return.
+
 **Running another program.** `tk_exec` puts the VGA's own shapes back,
 then `tk_plat_run` gives the screen to DOS (`leave_screen`: DOS's
 handler, DOS's own screen size, colours, cursor and screen), runs the
@@ -728,6 +741,14 @@ critical-error handler, `shape`, `dac` (a colour register), `mode`,
 comes before `run` and `crit+` after it. This cannot show that a real
 BIOS does what `TKDOS.C` expects; it does show that `TKDOS.C` asks for
 the right things in the right order.
+
+**In real DOS.** `make dos-test` (`tests/dos/dostest.sh`) runs HELLO in
+DOSBox-X itself, on a virtual display. The keys come from DOSBox-X's
+`AUTOTYPE`, typed while HELLO runs; a batch file runs HELLO three times
+and, after each, writes the exit code (`IF ERRORLEVEL 100 ...`) and the
+screen's size (a small program, `SCRSIZE`) into a file the script then
+checks. It is slow (two or three minutes) and needs DOSBox-X, so it is
+not part of `make test`.
 
 **Adding a test.** Write the check first, run `make test`, and see it
 fail for the right reason; then change the code. Use `t_reset` (TK's

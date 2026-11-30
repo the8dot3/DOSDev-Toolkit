@@ -1,5 +1,23 @@
 # Changes
 
+## 0.4 (2026-11-30)
+
+- Two ways out, as DOSDev wants them: `TK_EXIT_ITEMS(cmd)` at the end of
+  a File menu, and `return tk_exit_code();` at the end of `main`.
+  Started from DOSDev's menu (`DOSDEV_BACK=1`), the menu has "Exit to
+  DOSDev" (Alt+X, exit code 100: DOSDev closes the session) and "Exit to
+  DOS" (code 0); otherwise the one "Exit" (Alt+X, code 0). Both give the
+  program the same command. `tk_host_back` says how it was started.
+  `/CHECK` still ends with 0. HELLO uses them.
+- The keys are the same in every dialog: Home and End light the first
+  and the last button of a question, as in a list or a menu; in a short
+  list (`tk_pick`, the drives, the screen sizes) PgUp and PgDn move a
+  page and the wheel three items, as in a list in a window.
+- `make dos-test`: HELLO in real DOS (DOSBox-X), both exits and the
+  screen back at 80x25 after them. `make release`: the version checked,
+  the tests, `dist/` with checksums. `tools/spread.sh`: TK copied into
+  DS and DX, and their tests run.
+
 ## 0.3.1 (2026-11-29)
 
 - TK is under the zlib licence, in place of the GNU General Public

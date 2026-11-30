@@ -85,8 +85,8 @@ int main(int argc, char **argv)
                 line[0] = 0;
             fclose(f);
         }
-        CHECK(st == 0 && t_inits == 1 && t_dones == 1 && t_kpos == 0 && !strcmp(line, "HELLO 0.3 ok\n"),
-              "HELLO /CHECK FILE: started and stopped without a key, \"HELLO 0.3 ok\" in FILE, status 0");
+        CHECK(st == 0 && t_inits == 1 && t_dones == 1 && t_kpos == 0 && !strcmp(line, "HELLO 0.4 ok\n"),
+              "HELLO /CHECK FILE: started and stopped without a key, \"HELLO 0.4 ok\" in FILE, status 0");
     }
     t_reset();
     st = hello_in("D/PROJ", "<Alt-X>");
@@ -131,6 +131,21 @@ int main(int argc, char **argv)
     t_reset();
     st = hello_in("D/PROJ", "<Alt-F>x");
     CHECK(st == 0 && t_extra == 0, "File > Exit leaves");
+    setenv("DOSDEV_BACK", "1", 1);
+    t_reset();
+    st = hello_in("D/PROJ", "<Alt-F><Snap><Esc><Alt-X>");
+    CHECK(st == 100 && t_snap_has("Exit to DOSDev") && t_snap_has("Exit to DOS "),
+          "started from DOSDev's menu: Exit to DOSDev and Exit to DOS; Alt+X ends with 100");
+    t_reset();
+    st = hello_in("D/PROJ", "<Alt-F>s");
+    CHECK(st == 0, "...File > Exit to DOS ends with 0");
+    {
+        char a0[] = "HELLO.EXE", a1[] = "/CHECK", a2[] = "D:\\OUT2.TXT";
+        char *argv[] = { a0, a1, a2, NULL };
+        t_reset();
+        CHECK(hello_main(3, argv) == 0, "...and /CHECK still ends with 0");
+    }
+    unsetenv("DOSDEV_BACK");
 
     t_reset();
     hello_in("D/PROJ", "<F1><Snap>\n<Snap><Esc><Down>\n<Snap><Esc><Esc><Alt-X>");
@@ -140,7 +155,7 @@ int main(int argc, char **argv)
     CHECK(t_snap_has("Manual") && t_snap_has("About"), "the Help menu: Manual and About");
     t_reset();
     hello_in("D/PROJ", "<Alt-H>a<Snap>\n<Alt-X>");
-    CHECK(t_snap_has(" About HELLO ") && t_snap_has("DOSDev Toolkit") && t_snap_has("HELLO 0.3"), "Help > About says what HELLO is");
+    CHECK(t_snap_has(" About HELLO ") && t_snap_has("DOSDev Toolkit") && t_snap_has("HELLO 0.4"), "Help > About says what HELLO is");
 
     t_reset();
     hello_in("D/PROJ", "<Alt-V><Snap><Esc><Alt-X>");

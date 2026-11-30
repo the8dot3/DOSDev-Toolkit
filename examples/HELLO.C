@@ -15,7 +15,7 @@ enum { CMD_OPEN = 1, CMD_EXIT, CMD_SIZE, CMD_MANUAL, CMD_ABOUT };
 static const TK_Item file_menu[] = {
     { "~O~pen...", "F3", TK_F3, CMD_OPEN },
     TK_MENU_LINE,
-    { "E~x~it", "Alt+X", TK_ALT | 'X', CMD_EXIT },
+    TK_EXIT_ITEMS(CMD_EXIT),           /* Exit, or Exit to DOSDev and to DOS */
     TK_MENU_END
 };
 static const TK_Item view_menu[] = { { "Screen ~s~ize...", "", 0, CMD_SIZE }, TK_MENU_END };
@@ -94,7 +94,7 @@ static void command(int cmd)
     if (cmd == CMD_MANUAL)
         tk_manual(manual, NULL);
     if (cmd == CMD_ABOUT)
-        tk_message("About HELLO", "HELLO 0.3, the first example of the DOSDev Toolkit.");
+        tk_message("About HELLO", "HELLO 0.4, the first example of the DOSDev Toolkit.");
 }
 
 /* Any other key: the list's, and Enter (or a double press) on a file. */
@@ -109,7 +109,7 @@ static int key(int k)
 int main(int argc, char **argv)
 {
     static const TK_App app = { menus, key_row, draw, command, key };
-    int cols, rows, st = tk_check(argc, argv, "HELLO 0.3");
+    int cols, rows, st = tk_check(argc, argv, "HELLO 0.4");
     if (st >= 0)                       /* HELLO /CHECK FILE: started, stopped, said so in FILE */
         return st;
     tk_cwd(folder);
@@ -122,5 +122,5 @@ int main(int argc, char **argv)
         tk_set_size(cols, rows);
     tk_run();                          /* until tk_quit */
     tk_done();
-    return 0;                          /* DOS frees the program's memory */
+    return tk_exit_code();             /* 100: back to DOSDev's menu; 0: DOS */
 }

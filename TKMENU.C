@@ -243,10 +243,10 @@ int tk_menu_key(int k)
     if (!menu_count())
         return -1;
     if (k == TK_F10)
-        return bar_run();
+        return tk_item_cmd(bar_run());
     if ((k & TK_MODS) == TK_ALT && (m = menu_for_key(k)) >= 0)
-        return menu_run(m);
+        return tk_item_cmd(menu_run(m));
     if (k == TK_MOUSE && tk_mouse.row == TK_ROW_BAR && tk_mouse.event == TK_PRESS && (m = menu_at(tk_mouse.col)) >= 0)
-        return menu_run(m);
+        return tk_item_cmd(menu_run(m));
     return -1;
 }

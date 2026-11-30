@@ -1,4 +1,4 @@
-# TK, the DOSDev Toolkit 0.3.1
+# TK, the DOSDev Toolkit 0.4
 
 TK is a small C library for text-mode DOS programs in the style of DE
 (the DOSDev Editor) and DS (the DOSDev Shell): a menu bar, windows with
@@ -9,13 +9,15 @@ code of DS 0.2.1, taken out of DS and made into one library; 0.2 adds
 DE 0.8.1's screen sizes and mouse pointer, and what DX, the first
 program built on TK, found missing; 0.3 adds what DS needed to move onto
 TK (menus made as they open, a progress line, the file work's calls) and
-DOSDev's default screen size. TK draws the mouse pointer itself,
+DOSDev's default screen size; 0.4 adds the two ways out DOSDev wants
+(to DOSDev's menu, or to the DOS prompt), and a test in real DOS. TK
+draws the mouse pointer itself,
 so it shows in every size (the DOS mouse driver draws none in the VESA
 text modes).
 
 With TK, a new program with a menu bar, a window and a dialog is about
 a hundred lines. The example in this repository, `examples/HELLO.C`, is
-125 lines with its comments.
+126 lines with its comments.
 
 TK is written to be read. `TOUR.md` explains how each part works and
 why. `TK.H` says what every call does, what it returns, and how it fails.
@@ -132,7 +134,7 @@ one, runs TK's main loop with `tk_run`, and gives the screen back with
 
 ```c
     static const TK_App app = { menus, key_row, draw, command, key };
-    int cols, rows, st = tk_check(argc, argv, "HELLO 0.3");
+    int cols, rows, st = tk_check(argc, argv, "HELLO 0.4");
     if (st >= 0)                       /* HELLO /CHECK FILE: started, stopped, said so in FILE */
         return st;
     tk_cwd(folder);
@@ -145,6 +147,7 @@ one, runs TK's main loop with `tk_run`, and gives the screen back with
         tk_set_size(cols, rows);
     tk_run();                          /* until tk_quit */
     tk_done();
+    return tk_exit_code();             /* 100: back to DOSDev's menu; 0: DOS */
 ```
 
 `TK_App` is what the program gives TK: its menus, its key row, and its
@@ -160,8 +163,20 @@ takes DOSDev's, or keeps DOS's. A program that saves one (DS does, in
 none. In `tk_pick_size`'s list the first entry is that default; choosing
 it returns `TK_SIZE_DEFAULT`, and the program forgets its own.
 
+**Two ways out.** DOSDev starts a program straight from its menu with
+`DOSDEV_BACK=1` set, and after it ends runs `IF ERRORLEVEL 100 EXIT`.
+So HELLO's File menu ends with one line, `TK_EXIT_ITEMS(CMD_EXIT)`, and
+`main` with `return tk_exit_code();`. Started from DOSDev's menu, the
+File menu shows "Exit to DOSDev" (Alt+X: exit code 100, and DOSDev
+closes the DOS session, so its menu is back) and "Exit to DOS" (code 0:
+you stay at the DOS prompt). Started any other way, it shows the one
+"Exit" on Alt+X, code 0, as before. Both items give the program the same
+command, so whatever leaving needs (DS saves its settings, a note-taker
+its notes) is written once; TK remembers which was chosen.
+`tk_host_back` says whether the program was started from DOSDev's menu.
+
 **`/CHECK`.** `HELLO /CHECK FILE` takes the screen and gives it back
-without waiting for a key, and writes "HELLO 0.3 ok" in FILE: a build
+without waiting for a key, and writes "HELLO 0.4 ok" in FILE: a build
 runs it to see that the program it made starts (DOSDev does this for DE
 and DS). `tk_check` does it for any TK program: it returns -1 when the
 program was not started so, else the exit status.
@@ -179,6 +194,8 @@ On Linux, with DJGPP's cross compiler (`i586-pc-msdosdjgpp-gcc`) on the
 ```
 make            # build/HELLO.EXE
 make test       # all the tests, on Linux
+make dos-test   # HELLO in real DOS, in DOSBox-X (below)
+make release    # checks the version, tests, makes dist/ (below)
 make clean      # removes build/
 ```
 
@@ -209,6 +226,28 @@ with the address and undefined-behaviour sanitizers:
 Each prints a line for each failure and its totals. What the tests cannot
 check is how a real BIOS, VGA and mouse driver behave: that needs DOS.
 
+`make dos-test` runs HELLO in DOSBox-X on a virtual display, with keys
+typed by DOSBox-X's AUTOTYPE (`tests/dos/dostest.sh`): `HELLO /CHECK`,
+then three runs that each open a menu, change to 80x50 and to 132x43,
+open a dialog and leave, once as from a DOS prompt (Exit, code 0) and
+twice as from DOSDev's menu (Exit to DOSDev, 100; Exit to DOS, 0). After
+each run DOS writes down the exit code and the screen's size, and the
+test checks that DOS is back at 80x25. It needs docker with the image
+`dosdev-x`, DOSBox-X and its libraries, CWSDPMI and the cross compiler;
+the script's first lines say where it looks and which variables change
+that. Without them it says what is missing and is skipped. The same
+test, with each program's own keys, is in DS and DX.
+
+`make release` checks that the version is the same in `TK.H`, this
+file's title and `CHANGELOG.md`, runs the tests, makes
+`dist/tk-VERSION.tar.gz` (TK's files, the stand-in, the example and the
+docs) with `dist/SHA256SUMS`, and prints the git commands to commit and
+tag it. It commits, tags and pushes nothing.
+
+`tools/spread.sh DS-CHECKOUT DX-CHECKOUT ...` copies this TK into the
+programs built on it (`make tk-refresh` in each), runs their tests, and
+lists DOSDev's project templates that carry TK. It commits nothing.
+
 ## Starting a new program
 
 1. Make a folder for it, and copy `TK.H` and the seven `TK*.C` files
@@ -216,13 +255,15 @@ check is how a real BIOS, VGA and mouse driver behave: that needs DOS.
 2. Copy `examples/HELLO.C` as your program's main file, and change its
    tables: the menus, the key row, the manual.
 3. Change `draw`, `command` and `key` to do your program's work.
-4. Build it with all of TK's files:
+4. End its File menu with `TK_EXIT_ITEMS(CMD_EXIT)` and its `main` with
+   `return tk_exit_code();`, as HELLO does.
+5. Build it with all of TK's files:
 
    ```
    gcc -Wall -O2 -g -o PROG.EXE -x c PROG.C TK*.C
    ```
 
-5. Test it on Linux as HELLO is tested: compile it with
+6. Test it on Linux as HELLO is tested: compile it with
    `host/TKHOST.C` in place of `TKDOS.C`, and with `-Dmain=prog_main`, and
    write a test program that queues keys with `t_keys`, calls
    `prog_main`, and checks the screen with `t_find`, `t_has` and
