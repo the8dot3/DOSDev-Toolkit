@@ -20,12 +20,14 @@ for d in "$@"; do
     if [ ! -f "$d/Makefile" ] || ! grep -q '^tk-refresh:' "$d/Makefile"; then
         echo "   no Makefile with tk-refresh there: left alone"; bad=1; continue
     fi
-    if (cd "$d" && make -s tk-refresh TK="$R" >/dev/null && make -s test TK="$R") > "$L" 2>&1; then
+    failed=0
+    if (cd "$d" && make -s tk-refresh TK="$R" && make -s test TK="$R") > "$L" 2>&1; then
         echo "   tk/ refreshed, tests passed:"
     else
-        echo "   FAILED: see below"; bad=1
+        echo "   FAILED:"; bad=1; failed=1
     fi
-    grep -E 'passed|FAIL' "$L" | sed 's/^/   /'
+    if grep -qE 'passed|FAIL' "$L"; then grep -E 'passed|FAIL' "$L" | sed 's/^/   /'; fi
+    [ "$failed" = 0 ] || { echo "   the last lines of what it said:"; tail -n 20 "$L" | sed 's/^/   | /'; }
     (cd "$d" && git status --short tk SHARED.md | sed 's/^/   changed: /')
 done
 echo

@@ -3,7 +3,7 @@
 # make release: checks that the version is the same in TK.H (TK_VERSION),
 # README.md's title and CHANGELOG.md's first entry, runs the host tests,
 # makes dist/tk-VERSION.tar.gz (TK's files, the stand-in, the example,
-# the docs and LICENSE; names sorted, owners and times fixed, so the same
+# the tests and tools the Makefile runs, the docs and LICENSE; names sorted, owners and times fixed, so the same
 # files make the same archive) and dist/SHA256SUMS, and prints the git
 # commands to commit and tag it. It commits, tags and pushes nothing.
 #   sh tools/release.sh [OUT]      (OUT: where make built HELLO.EXE)
@@ -28,6 +28,7 @@ cp -p TK.H TK*.C LICENSE README.md CHANGELOG.md TOUR.md MIGRATE.md SHARED.md Mak
 mkdir "$W/tk-$v/host" "$W/tk-$v/examples"
 cp host/TKHOST.C host/TKTEST.H "$W/tk-$v/host/"
 cp examples/HELLO.C "$OUT/HELLO.EXE" "$W/tk-$v/examples/"
+cp -pR tests tools "$W/tk-$v/"        # so that the Makefile's targets run there too
 (cd "$W" && find "tk-$v" | LC_ALL=C sort > list &&
  tar --no-recursion --format=ustar --owner=0 --group=0 --numeric-owner --mtime="${date:-2026-01-01} 00:00:00 UTC" \
      -cf - -T list | gzip -n -9 > "tk-$v.tar.gz")

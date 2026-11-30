@@ -557,8 +557,8 @@ because DOS calls it in real mode. It is taken out while another program
 runs, so that program sees DOS's usual question, and put back after.
 
 **Two ways out (0.4).** DOSDev starts a program from its menu with
-`DOSDEV_BACK=1`, and after it ends, `IF ERRORLEVEL 100 EXIT` closes the
-DOS session when the exit code is 100. So a program needs two exits
+`DOSDEV_BACK=1`, and after it ends, `IF ERRORLEVEL 100 IF NOT ERRORLEVEL
+101 EXIT` closes the DOS session when the exit code is exactly 100. So a program needs two exits
 then: back to DOSDev, or to the DOS prompt. TK makes it hard to get half
 right. `TK_EXIT_ITEMS(cmd)` is three menu items at once: "Exit to DOSDev"
 on Alt+X and "Exit to DOS", each shown only when `tk_host_back()` is 1,
@@ -567,7 +567,11 @@ the program's own command; the "Exit to DOS" one has a bit added,
 `TK_EXIT_DOS`, which `tk_item_cmd` notes and takes off before the
 program's `command` sees it. So the program has one place that leaves
 (saving what it must, then `tk_quit`), and `tk_exit_code` turns the
-choice into 100 or 0 for `main` to return.
+choice into 100 or 0 for `main` to return. `give_command` forgets an
+"Exit to DOS" the program declined (it is still running after the
+command). And `tk_exec` empties `DOSDEV_BACK` while it runs another
+program, and puts it back after: DS starts DX, and DX was not started by
+DOSDev's menu, so DX shows the one Exit.
 
 **Running another program.** `tk_exec` puts the VGA's own shapes back,
 then `tk_plat_run` gives the screen to DOS (`leave_screen`: DOS's

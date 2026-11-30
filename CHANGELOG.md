@@ -8,11 +8,14 @@
   DOSDev" (Alt+X, exit code 100: DOSDev closes the session) and "Exit to
   DOS" (code 0); otherwise the one "Exit" (Alt+X, code 0). Both give the
   program the same command. `tk_host_back` says how it was started.
-  `/CHECK` still ends with 0. HELLO uses them.
+  `/CHECK` still ends with 0. HELLO uses them. A program run by
+  `tk_exec` gets `DOSDEV_BACK` empty, so it shows the one Exit. An Exit
+  to DOS the program declines is forgotten.
 - The keys are the same in every dialog: Home and End light the first
   and the last button of a question, as in a list or a menu; in a short
-  list (`tk_pick`, the drives, the screen sizes) PgUp and PgDn move a
-  page and the wheel three items, as in a list in a window.
+  list (`tk_pick`, the drives, the screen sizes) PgUp and PgDn move the
+  selection a page and the wheel moves it three items. (In a list in a
+  window, the wheel scrolls the view and leaves the selection.)
 - `make dos-test`: HELLO in real DOS (DOSBox-X), both exits and the
   screen back at 80x25 after them. `make release`: the version checked,
   the tests, `dist/` with checksums. `tools/spread.sh`: TK copied into

@@ -164,7 +164,8 @@ none. In `tk_pick_size`'s list the first entry is that default; choosing
 it returns `TK_SIZE_DEFAULT`, and the program forgets its own.
 
 **Two ways out.** DOSDev starts a program straight from its menu with
-`DOSDEV_BACK=1` set, and after it ends runs `IF ERRORLEVEL 100 EXIT`.
+`DOSDEV_BACK=1` set, and after it ends closes the DOS session when the
+exit code is exactly 100 (`IF ERRORLEVEL 100 IF NOT ERRORLEVEL 101 EXIT`).
 So HELLO's File menu ends with one line, `TK_EXIT_ITEMS(CMD_EXIT)`, and
 `main` with `return tk_exit_code();`. Started from DOSDev's menu, the
 File menu shows "Exit to DOSDev" (Alt+X: exit code 100, and DOSDev
@@ -233,20 +234,24 @@ open a dialog and leave, once as from a DOS prompt (Exit, code 0) and
 twice as from DOSDev's menu (Exit to DOSDev, 100; Exit to DOS, 0). After
 each run DOS writes down the exit code and the screen's size, and the
 test checks that DOS is back at 80x25. Each run is a DOSBox-X of its
-own. Here, on a virtual display, DOSBox-X now and then stops part way
-(it hangs while changing to the VESA size, or AUTOTYPE stops typing);
-the program then never ends, so that run is tried again, up to three
-times, and the result says how many were. A run that ends with a wrong code or size
-fails at once. It needs docker with the image
-`dosdev-x`, DOSBox-X and its libraries, CWSDPMI and the cross compiler;
-the script's first lines say where it looks and which variables change
-that. Without them it says what is missing and is skipped. The same
-test, with each program's own keys, is in DS and DX.
+own. On a virtual display, DOSBox-X now and then stops part way (it
+hangs while changing to the VESA size, or AUTOTYPE stops typing); the
+program then never ends, so that run is tried again, up to three times,
+and the result names how many were. A run that ends with any other code
+than the one it should (1 to 99 too), or at a wrong size, fails at once.
+It needs docker with the image `dosdev-x` (`DOS_IMAGE`), DOSBox-X
+(`DOSBOX_X`, a folder with `bin/dosbox-x`, or `dosbox-x` on the PATH),
+its libraries if the image lacks them (`DOSBOX_LIBS`), `CWSDPMI.EXE`
+(`CWSDPMI`) and the cross compiler. Without one of them it says what is
+missing, says that nothing was tested, and ends with 0. The same test,
+with each program's own keys, is in DS and DX. For example:
+
+    make dos-test DOSBOX_X=/opt/dosbox-x CWSDPMI=/opt/djgpp/bin/CWSDPMI.EXE
 
 `make release` checks that the version is the same in `TK.H`, this
 file's title and `CHANGELOG.md`, runs the tests, makes
-`dist/tk-VERSION.tar.gz` (TK's files, the stand-in, the example and the
-docs) with `dist/SHA256SUMS`, and prints the git commands to commit and
+`dist/tk-VERSION.tar.gz` (TK's files, the stand-in, the example, the
+tests and tools, so that `make test` runs in it too, and the docs) with `dist/SHA256SUMS`, and prints the git commands to commit and
 tag it. It commits, tags and pushes nothing.
 
 `tools/spread.sh DS-CHECKOUT DX-CHECKOUT ...` copies this TK into the

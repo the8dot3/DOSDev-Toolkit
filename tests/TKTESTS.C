@@ -2425,6 +2425,40 @@ static const TK_App exit_app = { exit_menus, NULL, NULL, app_command, NULL };
 
 static int exit_mouse;                 /* 1: a press on File comes first */
 
+static int declines, ndeclined;        /* decline_command: how many C_EXIT to decline, and did */
+
+static void decline_command(int cmd)
+{
+    if (cmd == C_EXIT && declines > 0) {
+        declines--;
+        ndeclined++;
+        return;
+    }
+    app_command(cmd);
+}
+
+static int decline_key(int k)
+{
+    if (k == 'q') {
+        tk_quit();
+        return 1;
+    }
+    return 0;
+}
+
+static const TK_App decline_app = { exit_menus, NULL, NULL, decline_command, decline_key };
+
+static int decline_run(const char *script)
+{
+    fresh();
+    ndeclined = 0;
+    t_keys(script);
+    tk_init(&decline_app);
+    tk_run();
+    tk_done();
+    return tk_exit_code();
+}
+
 static int exit_run(const char *script)
 {
     fresh();
@@ -2461,8 +2495,42 @@ static void test_two_exits(void)
     CHECK(exit_run("<Down><Down>\n") == 0, "...and with the mouse on the bar");
     exit_mouse = 0;
     setenv("DOSDEV_BACK", "0", 1);
-    CHECK(tk_host_back() == 0 && exit_run("<Alt-X>") == 0, "DOSDEV_BACK=0, or anything but 1: as outside DOSDev");
+    CHECK(tk_host_back() == 0 && exit_run("<Alt-X>") == 0, "DOSDEV_BACK=0: as outside DOSDev");
+    setenv("DOSDEV_BACK", "2", 1);
+    CHECK(tk_host_back() == 0 && exit_run("<Alt-X>") == 0, "DOSDEV_BACK=2: as outside DOSDev (only 1, as DOSDev sets it, counts)");
+    setenv("DOSDEV_BACK", "1 ", 1);
+    CHECK(tk_host_back() == 0 && exit_run("<Alt-X>") == 0, "DOSDEV_BACK=\"1 \" (a space after it): as outside DOSDev");
+    setenv("DOSDEV_BACK", "", 1);
+    CHECK(tk_host_back() == 0 && exit_run("<Alt-X>") == 0, "DOSDEV_BACK set to nothing: as outside DOSDev");
+
+    /* A quit the program declines: Exit to DOS chosen, then not left. A
+     * later tk_quit from a key of the program's own ends as Alt+X would. */
+    setenv("DOSDEV_BACK", "1", 1);
+    declines = 1;
+    CHECK(decline_run("<Alt-F>sq") == 100 && ndeclined == 1, "Exit to DOS declined, then a quit by a key of the program's: code 100");
+    declines = 1;
+    CHECK(decline_run("<Alt-F>s<Alt-F>s") == 0 && ndeclined == 1, "...Exit to DOS declined, then chosen again and taken: code 0");
     unsetenv("DOSDEV_BACK");
+}
+
+/* The program a TK program starts doesn't get DOSDEV_BACK: it was started
+ * by a TK program, not by DOSDev's menu, so its File menu has the one
+ * Exit. The value is back after. */
+static void test_exec_back(void)
+{
+    puts("TK 0.4 review: DOSDEV_BACK is not passed on to a program run");
+    fresh();
+    setenv("DOSDEV_BACK", "1", 1);
+    t_nruns = 0;
+    tk_exec("DX.EXE PIC.BMP", 0);
+    CHECK(t_nruns == 1 && !strcmp(t_runs[0].back, ""), "while DX runs, DOSDEV_BACK is empty: DX shows one Exit");
+    CHECK(getenv("DOSDEV_BACK") && !strcmp(getenv("DOSDEV_BACK"), "1") && tk_host_back(), "...and it is 1 again after");
+    tk_exec("DE.EXE MAIN.C", 0);
+    CHECK(t_nruns == 2 && !strcmp(t_runs[1].back, "") && tk_host_back(), "...also the second time");
+    unsetenv("DOSDEV_BACK");
+    t_nruns = 0;
+    tk_exec("DX.EXE PIC.BMP", 0);
+    CHECK(t_nruns == 1 && !strcmp(t_runs[0].back, "(unset)") && !getenv("DOSDEV_BACK"), "without it: still not set, then or after");
 }
 
 static void test_dialog_keys(void)
@@ -2564,6 +2632,7 @@ int main(int argc, char **argv)
     test_wide_message();
     test_check();
     test_two_exits();
+    test_exec_back();
     test_dialog_keys();
     printf("\nTK: %d passed, %d failed\n", t_passes, t_fails);
     return t_fails != 0;
