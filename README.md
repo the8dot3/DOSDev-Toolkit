@@ -232,7 +232,12 @@ then three runs that each open a menu, change to 80x50 and to 132x43,
 open a dialog and leave, once as from a DOS prompt (Exit, code 0) and
 twice as from DOSDev's menu (Exit to DOSDev, 100; Exit to DOS, 0). After
 each run DOS writes down the exit code and the screen's size, and the
-test checks that DOS is back at 80x25. It needs docker with the image
+test checks that DOS is back at 80x25. Each run is a DOSBox-X of its
+own. Here, on a virtual display, DOSBox-X now and then stops part way
+(it hangs while changing to the VESA size, or AUTOTYPE stops typing);
+the program then never ends, so that run is tried again, up to three
+times, and the result says how many were. A run that ends with a wrong code or size
+fails at once. It needs docker with the image
 `dosdev-x`, DOSBox-X and its libraries, CWSDPMI and the cross compiler;
 the script's first lines say where it looks and which variables change
 that. Without them it says what is missing and is skipped. The same

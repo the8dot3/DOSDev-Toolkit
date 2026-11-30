@@ -744,11 +744,13 @@ the right things in the right order.
 
 **In real DOS.** `make dos-test` (`tests/dos/dostest.sh`) runs HELLO in
 DOSBox-X itself, on a virtual display. The keys come from DOSBox-X's
-`AUTOTYPE`, typed while HELLO runs; a batch file runs HELLO three times
-and, after each, writes the exit code (`IF ERRORLEVEL 100 ...`) and the
-screen's size (a small program, `SCRSIZE`) into a file the script then
-checks. It is slow (two or three minutes) and needs DOSBox-X, so it is
-not part of `make test`.
+`AUTOTYPE`, typed while HELLO runs. Each of the three runs is a
+DOSBox-X of its own, whose batch file starts HELLO and then writes the
+exit code (`IF ERRORLEVEL 100 ...`) and the screen's size (a small
+program, `SCRSIZE`) into a file the script then checks. A run that never
+ends (DOSBox-X stopped part way) is tried again, up to three
+times. It is slow (about four minutes) and needs DOSBox-X, so it is not
+part of `make test`.
 
 **Adding a test.** Write the check first, run `make test`, and see it
 fail for the right reason; then change the code. Use `t_reset` (TK's

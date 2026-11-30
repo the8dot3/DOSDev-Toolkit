@@ -4,8 +4,12 @@
 # (the list: the default first, then 80x25, 80x43, 80x50, 80x60, 132x25,
 # 132x43 ...), opens Help > About and closes it, and leaves by the File
 # menu: x is Exit (run 1) or Exit to DOSDev (run 2), s Exit to DOS (run 3).
-SIZES="f10 right enter s home down down down enter f10 right enter s home down down down down down down enter"
-ABOUT="f10 right right enter a enter"
-RUN1="$SIZES $ABOUT f10 enter x"
-RUN2="$SIZES $ABOUT f10 enter x"
-RUN3="$SIZES $ABOUT f10 enter s"
+# A key is typed every 1.2 seconds, and each "," is one more such pause,
+# after a change of screen size: a key typed while the display changes
+# mode can be lost. The whole AUTOTYPE line must stay under DOS's 127
+# characters, or its end, the exit, is cut off.
+SIZES="f10 v s home down down down enter , , f10 v s end up up enter , ,"
+ABOUT="f10 h a enter"
+RUN1="$SIZES $ABOUT f10 f x"
+RUN2="$SIZES $ABOUT f10 f x"
+RUN3="$SIZES $ABOUT f10 f s"
