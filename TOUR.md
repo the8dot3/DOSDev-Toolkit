@@ -567,7 +567,10 @@ the program's own command; the "Exit to DOS" one has a bit added,
 `TK_EXIT_DOS`, which `tk_item_cmd` notes and takes off before the
 program's `command` sees it. So the program has one place that leaves
 (saving what it must, then `tk_quit`), and `tk_exit_code` turns the
-choice into 100 or 0 for `main` to return. `give_command` forgets an
+choice into 100 or 0 for `main` to return. With 0 after an Exit to DOS,
+it also writes, once, "This is a DOS prompt: type EXIT to go back to
+DOSDev." (`tk_plat_say`: `printf` on DOS; the stand-in keeps the line in
+`t_said` for the tests). `give_command` forgets an
 "Exit to DOS" the program declined (it is still running after the
 command). And `tk_exec` empties `DOSDEV_BACK` while it runs another
 program, and puts it back after: DS starts DX, and DX was not started by

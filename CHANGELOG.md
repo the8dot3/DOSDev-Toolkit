@@ -1,5 +1,15 @@
 # Changes
 
+## 0.4.1 (2026-11-30)
+
+- After "Exit to DOS" in a program DOSDev's menu started, `tk_exit_code`
+  writes one line at the DOS prompt: "This is a DOS prompt: type EXIT to
+  go back to DOSDev." (`tk_plat_say`, new on both platforms).
+- `tk_mkdir` makes a folder by DOS's own call (7139h, or 39h without long
+  names), not DJGPP's `mkdir`, which then sets the folder's attributes:
+  on a host folder DOSBox-X keeps those in a file beside it,
+  `.DBLOCALFILE_ATR_NAME`, which showed in the user's project.
+
 ## 0.4 (2026-11-30)
 
 - Two ways out, as DOSDev wants them: `TK_EXIT_ITEMS(cmd)` at the end of

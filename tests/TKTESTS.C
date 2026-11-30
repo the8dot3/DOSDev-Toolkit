@@ -2481,7 +2481,8 @@ static void test_two_exits(void)
     CHECK(exit_run("<Alt-F><Snap><Esc><Alt-X>") == 0 && t_snap_has(" Exit ") && t_snap_has("Alt+X")
           && !t_snap_has("DOSDev") && !t_snap_has("to DOS") && ncmds == 1 && cmds[0] == C_EXIT,
           "...the File menu has one Exit, on Alt+X; the program gets its command; code 0");
-    CHECK(exit_run("<Alt-F>x") == 0, "...File > Exit: code 0");
+    t_said[0] = 0;
+    CHECK(exit_run("<Alt-F>x") == 0 && !t_said[0], "...File > Exit: code 0, nothing said");
     setenv("DOSDEV_BACK", "1", 1);
     CHECK(tk_host_back() == 1, "DOSDEV_BACK=1: tk_host_back is 1");
     CHECK(exit_run("<Alt-F><Snap><Esc><Alt-X>") == 100 && t_snap_has("Exit to DOSDev") && t_snap_has("Exit to DOS ")
@@ -2491,6 +2492,15 @@ static void test_two_exits(void)
     CHECK(exit_run("<Alt-F>x") == 100, "...File > Exit to DOSDev: code 100");
     CHECK(exit_run("<F10><Down><Down><Down>\n") == 0, "...Exit to DOS through F10 and the arrows: code 0");
     CHECK(exit_run("<Alt-F>s") == 0 && exit_run("<Alt-X>") == 100, "...after an Exit to DOS, the next Alt+X is 100 again");
+    t_said[0] = 0;
+    CHECK(exit_run("<Alt-F>s") == 0 && !strcmp(t_said, "This is a DOS prompt: type EXIT to go back to DOSDev."),
+          "...Exit to DOS: one line at the DOS prompt says how to go back to DOSDev (TK 0.4.1)");
+    t_said[0] = 0;
+    CHECK(exit_run("<Alt-X>") == 100 && !t_said[0], "...Exit to DOSDev: nothing said");
+    t_said[0] = 0;
+    exit_run("<Alt-F>s");
+    t_said[0] = 0;
+    CHECK(tk_exit_code() == 0 && !t_said[0], "...said once, not at each call");
     exit_mouse = 1;
     CHECK(exit_run("<Down><Down>\n") == 0, "...and with the mouse on the bar");
     exit_mouse = 0;

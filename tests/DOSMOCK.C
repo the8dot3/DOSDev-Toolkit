@@ -23,6 +23,7 @@
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <errno.h>
 #include <sys/stat.h>
 #include <crt0.h>
 #include <dir.h>
@@ -295,6 +296,18 @@ int __dpmi_int(int vec, __dpmi_regs *r)
         r->x.ax = khead < ktail ? keyq[khead++] : 0;
     } else if (vec == 0x21 && r->h.ah == 0x36)
         r->x.ax = 1;
+    else if (vec == 0x21 && (r->x.ax == 0x7139 || r->h.ah == 0x39)) {
+        /* make a folder: the name at DS:DX, as DOS reads it */
+        unsigned long at = ((unsigned long)r->x.ds << 4) + r->x.dx;
+        char name[300];
+        snprintf(name, sizeof name, "%s", at < sizeof mem ? (char *)mem + at : "");
+        note(r->x.ax == 0x7139 ? "mkdir7139" : "mkdir39");
+        if (mkdir(name, 0755)) {
+            r->x.flags |= 1;
+            r->x.ax = errno == EEXIST ? 5 : 3;   /* access denied; path not found */
+        } else
+            r->x.flags &= ~1;
+    }
     return 0;
 }
 
@@ -719,7 +732,13 @@ static void test_file_calls_more(void)
     puts("TKDOS.C: folders, times, a drive's folder, the PATH");
     fresh();
     CHECK(tk_plat_mkdir("MOCKDIR") == 0 && !stat("MOCKDIR", &st) && S_ISDIR(st.st_mode), "tk_plat_mkdir makes a folder");
+    CHECK(count("mkdir7139") == 1 && count("chmod") == 0,
+          "...by DOS's own call (7139h), and sets no attribute after: DOSBox-X would keep it in .DBLOCALFILE_ATR_MOCKDIR");
     CHECK(tk_plat_mkdir("MOCKDIR") == -1, "...-1 if it is there");
+    m_lfn = 0;
+    CHECK(tk_plat_mkdir("MOCKDIR2") == 0 && count("mkdir39") == 1 && !stat("MOCKDIR2", &st), "...39h without long names");
+    m_lfn = 1;
+    rmdir("MOCKDIR2");
     f = fopen("MOCKDIR/TOOL.EXE", "wb");
     if (f)
         fclose(f);

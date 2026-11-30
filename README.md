@@ -1,4 +1,4 @@
-# TK, the DOSDev Toolkit 0.4
+# TK, the DOSDev Toolkit 0.4.1
 
 TK is a small C library for text-mode DOS programs in the style of DE
 (the DOSDev Editor) and DS (the DOSDev Shell): a menu bar, windows with
@@ -170,7 +170,8 @@ So HELLO's File menu ends with one line, `TK_EXIT_ITEMS(CMD_EXIT)`, and
 `main` with `return tk_exit_code();`. Started from DOSDev's menu, the
 File menu shows "Exit to DOSDev" (Alt+X: exit code 100, and DOSDev
 closes the DOS session, so its menu is back) and "Exit to DOS" (code 0:
-you stay at the DOS prompt). Started any other way, it shows the one
+you stay at the DOS prompt, and `tk_exit_code` writes there "This is a
+DOS prompt: type EXIT to go back to DOSDev."). Started any other way, it shows the one
 "Exit" on Alt+X, code 0, as before. Both items give the program the same
 command, so whatever leaving needs (DS saves its settings, a note-taker
 its notes) is written once; TK remembers which was chosen.
