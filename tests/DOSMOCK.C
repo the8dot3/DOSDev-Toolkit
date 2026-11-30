@@ -104,6 +104,7 @@ static int m_mx, m_my, m_buttons;      /* the mouse, in the driver's virtual pix
 static int yield_key;                  /* a key that arrives the next time TKDOS.C rests */
 static int cell_row = -1, cell_col = -1;
 static unsigned short cell_value;      /* the last cell written by _farpokew */
+static int m_no7139;                   /* 1: 7139h is not there (DOS without long names) */
 static unsigned char mem[0x30000];     /* DOS memory, as far as the transfer buffer and the VESA list */
 static unsigned short keyq[32];
 static int khead, ktail;
@@ -181,7 +182,20 @@ int __dpmi_set_real_mode_interrupt_vector(int v, __dpmi_raddr *a)
     return 0;
 }
 int __djgpp_set_ctrl_c(int on) { int was = m_ctrl_c; m_ctrl_c = on; note(on ? "ctrlc1" : "ctrlc0"); return was; }
-int findfirst(const char *p, struct ffblk *f, int a) { (void)p; (void)f; (void)a; return -1; }
+/* One name (no wildcard): the host's file of that name, so tk_plat_stat
+ * sees what is there; a pattern finds nothing. */
+int findfirst(const char *p, struct ffblk *f, int a)
+{
+    struct stat st;
+    (void)a;
+    if (strpbrk(p, "*?") || stat(p, &st))
+        return -1;
+    memset(f, 0, sizeof *f);
+    snprintf(f->ff_name, sizeof f->ff_name, "%s", strrchr(p, '/') ? strrchr(p, '/') + 1 : p);
+    f->ff_attrib = S_ISDIR(st.st_mode) ? 0x10 : 0x20;
+    f->ff_fsize = S_ISDIR(st.st_mode) ? 0 : (unsigned long)st.st_size;
+    return 0;
+}
 int findnext(struct ffblk *f) { (void)f; return -1; }
 static int disk = 2;
 int getdisk(void) { return disk; }
@@ -302,7 +316,14 @@ int __dpmi_int(int vec, __dpmi_regs *r)
         char name[300];
         snprintf(name, sizeof name, "%s", at < sizeof mem ? (char *)mem + at : "");
         note(r->x.ax == 0x7139 ? "mkdir7139" : "mkdir39");
-        if (mkdir(name, 0755)) {
+        if (r->x.ax == 0x7139 && m_no7139) {
+            r->x.ax = 0x7100;          /* a DOS without long names: carry as it was, AL 0 */
+            return 0;
+        }
+        if (!strncmp(name, "FULL", 4)) {
+            r->x.flags |= 1;           /* a full root folder, a read-only disk: access denied */
+            r->x.ax = 5;
+        } else if (mkdir(name, 0755)) {
             r->x.flags |= 1;
             r->x.ax = errno == EEXIST ? 5 : 3;   /* access denied; path not found */
         } else
@@ -734,9 +755,18 @@ static void test_file_calls_more(void)
     CHECK(tk_plat_mkdir("MOCKDIR") == 0 && !stat("MOCKDIR", &st) && S_ISDIR(st.st_mode), "tk_plat_mkdir makes a folder");
     CHECK(count("mkdir7139") == 1 && count("chmod") == 0,
           "...by DOS's own call (7139h), and sets no attribute after: DOSBox-X would keep it in .DBLOCALFILE_ATR_MOCKDIR");
-    CHECK(tk_plat_mkdir("MOCKDIR") == -1, "...-1 if it is there");
+    errno = 0;
+    CHECK(tk_plat_mkdir("MOCKDIR") == -1 && errno == EEXIST, "...-1 if it is there: \"already there\" (EEXIST)");
+    errno = 0;
+    CHECK(tk_plat_mkdir("FULLROOT") == -1 && errno == EACCES && stat("FULLROOT", &st),
+          "...DOS's access denied with nothing of that name there (a full root folder, a read-only disk): EACCES, not EEXIST");
+    m_no7139 = 1;
+    CHECK(tk_plat_mkdir("MOCKDIR3") == 0 && !stat("MOCKDIR3", &st) && count("mkdir39") == 1,
+          "...7139h not there (carry left as it was): 39h, and the folder is made");
+    m_no7139 = 0;
+    rmdir("MOCKDIR3");
     m_lfn = 0;
-    CHECK(tk_plat_mkdir("MOCKDIR2") == 0 && count("mkdir39") == 1 && !stat("MOCKDIR2", &st), "...39h without long names");
+    CHECK(tk_plat_mkdir("MOCKDIR2") == 0 && count("mkdir39") == 2 && !stat("MOCKDIR2", &st), "...39h without long names");
     m_lfn = 1;
     rmdir("MOCKDIR2");
     f = fopen("MOCKDIR/TOOL.EXE", "wb");

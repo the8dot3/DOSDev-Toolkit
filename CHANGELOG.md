@@ -8,7 +8,11 @@
 - `tk_mkdir` makes a folder by DOS's own call (7139h, or 39h without long
   names), not DJGPP's `mkdir`, which then sets the folder's attributes:
   on a host folder DOSBox-X keeps those in a file beside it,
-  `.DBLOCALFILE_ATR_NAME`, which showed in the user's project.
+  `.DBLOCALFILE_ATR_NAME`, which showed in the user's project. DOS's
+  "access denied" is told apart as DJGPP's `mkdir` did: "already there"
+  only when something of that name is there, else access denied (a full
+  root folder, a read-only disk). A DOS without the long-name call (it
+  answers 7100h) gets 39h.
 
 ## 0.4 (2026-11-30)
 
