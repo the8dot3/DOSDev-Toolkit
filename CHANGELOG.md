@@ -1,5 +1,12 @@
 # Changes
 
+## 0.4.3 (2026-12-01)
+
+- The wheel is smooth: steps of the wheel not yet given count as waiting
+  (`tk_pending`), so a turn of several steps draws the screen once, not
+  once a step. Long lists and DX's text view were sluggish under a quick
+  turn.
+
 ## 0.4.2 (2026-12-01)
 
 - `tk_rescan(path)`: inside DOSDev, DOSBox-X reads the drive of path

@@ -1,4 +1,4 @@
-# TK, the DOSDev Toolkit 0.4.2
+# TK, the DOSDev Toolkit 0.4.3
 
 TK is a small C library for text-mode DOS programs in the style of DE
 (the DOSDev Editor) and DS (the DOSDev Shell): a menu bar, windows with

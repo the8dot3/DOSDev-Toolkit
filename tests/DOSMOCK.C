@@ -101,6 +101,7 @@ static int m_pointer = -1;
 static int m_rows = 25, m_cols = 80, m_mode = 3, m_points = 16, m_vga = 1, m_mouse = 1, m_ctrl_c = 1;
 static int m_scan = 2, m_vesa, m_vesa_bios = 1, m_vesa_fail;   /* scan lines (0 200, 1 350, 2 400); the VESA mode */
 static int m_mx, m_my, m_buttons;      /* the mouse, in the driver's virtual pixels */
+static int m_wheel, m_steps;           /* a wheel the driver reports, and its steps since last asked */
 static int yield_key;                  /* a key that arrives the next time TKDOS.C rests */
 static int cell_row = -1, cell_col = -1;
 static unsigned short cell_value;      /* the last cell written by _farpokew */
@@ -300,12 +301,15 @@ int __dpmi_int(int vec, __dpmi_regs *r)
             m_pointer--;
         }
         else if (ax == 3) {
-            r->x.bx = (unsigned short)m_buttons;
+            r->x.bx = (unsigned short)(m_buttons | ((m_steps & 0xFF) << 8));
             r->x.cx = (unsigned short)m_mx;
             r->x.dx = (unsigned short)m_my;
+            m_steps = 0;
         }
-        else if (ax == 0x11)
-            r->x.ax = 0;
+        else if (ax == 0x11) {
+            r->x.ax = m_wheel ? 0x574D : 0;
+            r->x.cx = (unsigned short)m_wheel;
+        }
     } else if (vec == 0x16 && r->h.ah == 0x10) {
         r->x.ax = khead < ktail ? keyq[khead++] : 0;
     } else if (vec == 0x21 && r->h.ah == 0x36)
@@ -843,6 +847,17 @@ static void test_keys(void)
     }
     khead = ktail = 0;
     CHECK(!tk_plat_pending(), "no key waiting: tk_plat_pending says 0");
+    tk_plat_done();                    /* a mouse with a wheel: three steps in one turn */
+    m_wheel = 1;
+    tk_plat_init();
+    m_steps = 3;
+    CHECK(tk_plat_key() == TK_MOUSE && tk_mouse.event == TK_WHEEL && tk_mouse.wheel == 1 && tk_plat_pending(),
+          "the wheel: a step, and the steps still to come count as waiting (the screen is drawn once for the turn)");
+    CHECK(tk_plat_key() == TK_MOUSE && tk_plat_pending() && tk_plat_key() == TK_MOUSE && !tk_plat_pending(),
+          "...until the last one is given");
+    m_wheel = 0;
+    tk_plat_done();
+    tk_plat_init();
     key_in(0x011B);
     CHECK(tk_plat_peek() == TK_ESC && tk_plat_peek() == TK_ESC && khead == 0, "tk_plat_peek: Esc, left in the BIOS's buffer");
     CHECK(tk_plat_key() == TK_ESC && tk_plat_peek() == TK_NONE, "...then taken by tk_plat_key; none left: TK_NONE");
