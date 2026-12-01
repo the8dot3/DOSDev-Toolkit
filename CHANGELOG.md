@@ -1,5 +1,15 @@
 # Changes
 
+## 0.4.2 (2026-12-01)
+
+- `tk_rescan(path)`: inside DOSDev, DOSBox-X reads the drive of path
+  again (its `RESCAN X: /Q`), so a file put into a folder from Linux is
+  seen; outside DOSDev it does nothing. DOSBox-X keeps each host
+  folder's list, and neither a new listing nor a lookup by the exact
+  name sees such a file until then (tried in DOSBox-X).
+- `tk_plat_mkdir` falls back to 39h only when the carry is set and AX is
+  7100h, so a 7139h that worked is never tried again.
+
 ## 0.4.1 (2026-11-30)
 
 - After "Exit to DOS" in a program DOSDev's menu started, `tk_exit_code`

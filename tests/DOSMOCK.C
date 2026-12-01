@@ -104,7 +104,7 @@ static int m_mx, m_my, m_buttons;      /* the mouse, in the driver's virtual pix
 static int yield_key;                  /* a key that arrives the next time TKDOS.C rests */
 static int cell_row = -1, cell_col = -1;
 static unsigned short cell_value;      /* the last cell written by _farpokew */
-static int m_no7139;                   /* 1: 7139h is not there (DOS without long names) */
+static int m_no7139, m_7100ok;         /* 7139h not there (no long names); 7139h done, AX left 7100h */
 static unsigned char mem[0x30000];     /* DOS memory, as far as the transfer buffer and the VESA list */
 static unsigned short keyq[32];
 static int khead, ktail;
@@ -320,6 +320,11 @@ int __dpmi_int(int vec, __dpmi_regs *r)
             r->x.ax = 0x7100;          /* a DOS without long names: carry as it was, AL 0 */
             return 0;
         }
+        if (r->x.ax == 0x7139 && m_7100ok && !mkdir(name, 0755)) {
+            r->x.flags &= ~1;
+            r->x.ax = 0x7100;
+            return 0;
+        }
         if (!strncmp(name, "FULL", 4)) {
             r->x.flags |= 1;           /* a full root folder, a read-only disk: access denied */
             r->x.ax = 5;
@@ -368,9 +373,11 @@ int statfs(const char *path, struct statfs *st)
 }
 
 /* A program: the log says so, and it does what during_run says. */
+static char m_cmd[200];                /* the last command system was given */
+
 int system(const char *cmd)
 {
-    (void)cmd;
+    snprintf(m_cmd, sizeof m_cmd, "%s", cmd);
     note("run");
     if (during_run)
         during_run();
@@ -765,6 +772,13 @@ static void test_file_calls_more(void)
           "...7139h not there (carry left as it was): 39h, and the folder is made");
     m_no7139 = 0;
     rmdir("MOCKDIR3");
+    m_7100ok = 1;
+    CHECK(tk_plat_mkdir("MOCKDIR4") == 0 && !stat("MOCKDIR4", &st) && count("mkdir39") == 1,
+          "...7139h done, carry clear, AX happening to be 7100h: done, not tried again by 39h (the carry decides)");
+    m_7100ok = 0;
+    rmdir("MOCKDIR4");
+    tk_plat_rescan('d');
+    CHECK(!strcmp(m_cmd, "RESCAN D: /Q >NUL"), "tk_plat_rescan: DOSBox-X's RESCAN for that drive, quietly");
     m_lfn = 0;
     CHECK(tk_plat_mkdir("MOCKDIR2") == 0 && count("mkdir39") == 2 && !stat("MOCKDIR2", &st), "...39h without long names");
     m_lfn = 1;

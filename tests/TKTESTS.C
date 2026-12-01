@@ -2523,6 +2523,24 @@ static void test_two_exits(void)
     unsetenv("DOSDEV_BACK");
 }
 
+/* DOSBox-X keeps a folder's list; inside DOSDev, tk_rescan makes it read
+ * the drive again (a file put there from Linux), outside it does nothing. */
+static void test_rescan(void)
+{
+    puts("TK 0.4.2: tk_rescan");
+    unsetenv("DOSDEV_THEME");
+    unsetenv("DOSDEV_PALETTE");
+    t_rescans = 0;
+    tk_rescan("D:\\PROJ");
+    CHECK(t_rescans == 0, "outside DOSDev: nothing (real DOS keeps no such list)");
+    setenv("DOSDEV_THEME", "midnight", 1);
+    tk_rescan("d:\\PROJ\\SRC");
+    CHECK(t_rescans == 1 && t_rescan_drive == 'D', "inside DOSDev: that path's drive, D");
+    tk_rescan("NOTES.TXT");
+    CHECK(t_rescans == 1, "...a path with no drive: nothing (the caller gives a whole path)");
+    unsetenv("DOSDEV_THEME");
+}
+
 /* The program a TK program starts doesn't get DOSDEV_BACK: it was started
  * by a TK program, not by DOSDev's menu, so its File menu has the one
  * Exit. The value is back after. */
@@ -2643,6 +2661,7 @@ int main(int argc, char **argv)
     test_check();
     test_two_exits();
     test_exec_back();
+    test_rescan();
     test_dialog_keys();
     printf("\nTK: %d passed, %d failed\n", t_passes, t_fails);
     return t_fails != 0;
