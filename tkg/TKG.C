@@ -760,6 +760,14 @@ static void centre(int w, int h, int *x, int *y)
     if (*y < 0) *y = 0;
 }
 
+/* A dialog of the program's own: rule G3's first half, for anyone. */
+void tkg_dialog(int w, int h, const char *title, int *x, int *y)
+{
+    centre(w, h, x, y);
+    paint_parts(-1);
+    tkg_box(*x, *y, w, h, title);
+}
+
 int tkg_ask(const char *title, const char *text, const char *buttons, int def)
 {
     char lines[LINES][LINE_MAX + 1], label[8][24];

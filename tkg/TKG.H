@@ -33,7 +33,7 @@
 
 #include "TK.H"     /* the keys (TK_F1, TK_ALT ...), TK_Item, TK_Menu, TK_KeyItem */
 
-#define TKG_VERSION "0.5.0"
+#define TKG_VERSION "0.5.1"
 
 /* ==== the screen =============================================================== */
 extern unsigned *tkg_pixels;           /* tkg_w * tkg_h pixels, 0x00RRGGBB; (x, y) is [y * tkg_w + x] */
@@ -171,6 +171,20 @@ int  tkg_exit_code(void);
 /* Each of these draws over the program's screen, waits for an answer,
  * and puts the screen back. They follow TK's: the same arguments in the
  * same order, the same answers. */
+/* For a dialog of the program's own making. Each time round its loop
+ * it calls this, which draws the whole screen afresh and a box of
+ * w x h pixels in the middle of it, and says where the box is; then it
+ * draws what goes in the box, calls tkg_show, and waits with tkg_key:
+ *     for (;;) {
+ *         tkg_dialog(w, h, "Colour", &x, &y);
+ *         ...draw at x, y...
+ *         tkg_show();
+ *         k = tkg_key();
+ *         if (k == TK_ESC) return -1;
+ *         ...
+ *     }
+ */
+void tkg_dialog(int w, int h, const char *title, int *x, int *y);
 /* A message with an OK button. '\n' starts a line; long lines are
  * wrapped at spaces. Returns 0. */
 int  tkg_message(const char *title, const char *text);

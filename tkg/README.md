@@ -6,7 +6,7 @@ type, a list, a file picker), the mouse with its pointer, and DOSDev's
 colour themes. It is for programs that work on pictures: a paint
 program, a map editor, a viewer, the tools of a game.
 
-It is new in TK 0.5.0. `TKG.H` says what every call does. This file is
+It is new in TK 0.5. `TKG.H` says what every call does. This file is
 the guide: how to use it, then how it works inside.
 
 ## Contents
@@ -315,6 +315,27 @@ draws itself on top (rule G3). That is less work to get right than
 saving and restoring the pixels under the box, and it is why `draw`
 must be able to run at any time.
 
+**A dialog of your own** follows the same rule with `tkg_dialog`,
+which does the first half for you: it draws the whole screen afresh,
+then a box of the size you ask for in the middle, and tells you where
+the box is.
+
+```c
+for (;;) {
+    tkg_dialog(w, h, "Colour", &x, &y);
+    /* draw what goes in the box, at x, y */
+    tkg_show();
+    k = tkg_key();
+    if (k == TK_ESC) return -1;
+    if (k == TK_ENTER) return 0;
+    /* act on other keys, and on TK_MOUSE */
+}
+```
+
+DOSDev Paint's colour dialog (`cmd_edit_ink` in its `MAIN.C`) is made
+this way. Because the screen is redrawn each time round, the picture
+behind it shows the new colour while the bars are still being moved.
+
 The file picker lists a folder's folders in brackets, then its files
 of the kinds asked for. Tab moves between the name and the list. In
 the list, a letter jumps to the next name starting with it, and Enter
@@ -415,5 +436,5 @@ no VESA at all, except by the Linux test that pretends to be one.
    picture first?" with three buttons.
 5. **Your own dialog.** Write a function in the style of `tkg_ask`
    that shows the sixteen theme colours as squares and returns the one
-   pressed. Follow rule G3: call `tkg_paint` first each time round,
-   then draw your box, then `tkg_show`, then `tkg_key`.
+   pressed. Use `tkg_dialog` each time round (section 10), then draw
+   your squares, then `tkg_show`, then `tkg_key`.

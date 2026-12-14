@@ -1,5 +1,13 @@
 # Changes
 
+## 0.5.1 (2026-12-14)
+
+- TKG: `tkg_dialog(w, h, title, &x, &y)`, for a dialog of a program's
+  own making: it draws the whole screen afresh and a box in the middle,
+  and says where the box is. DOSDev Paint's colour dialog is built on
+  it. `tkg/README.md` shows the loop.
+- TK itself is unchanged.
+
 ## 0.5.0 (2026-12-14)
 
 - **TKG, a toolkit for graphics screens**, in the folder `tkg/`: the
