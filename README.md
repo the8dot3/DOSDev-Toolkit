@@ -1,4 +1,4 @@
-# TK, the DOSDev Toolkit 0.4.3
+# TK, the DOSDev Toolkit 0.5.0
 
 TK is a small C library for text-mode DOS programs in the style of DE
 (the DOSDev Editor) and DS (the DOSDev Shell): a menu bar, windows with
@@ -19,6 +19,13 @@ With TK, a new program with a menu bar, a window and a dialog is about
 a hundred lines. The example in this repository, `examples/HELLO.C`, is
 126 lines with its comments.
 
+Since 0.5.0 there is a second toolkit beside it: **TKG**, for programs
+on a graphics screen (a paint program, a map editor, a viewer). It has
+the same menu bar, key row, dialogs, mouse and themes, drawn in pixels,
+at 640 x 480 in true colour or 320 x 200 in 256 colours. It lives in
+the folder `tkg/`, with a guide of its own, `tkg/README.md`, and its
+example is `examples/HELLOG.C`.
+
 TK is written to be read. `TOUR.md` explains how each part works and
 why. `TK.H` says what every call does, what it returns, and how it fails.
 
@@ -37,6 +44,9 @@ why. `TK.H` says what every call does, what it returns, and how it fails.
 | `host/TKHOST.C`, `host/TKTEST.H` | A stand-in for `TKDOS.C` on Linux, and the helpers tests use |
 | `examples/HELLO.C` | The example |
 | `tests/` | TK's tests, HELLO's tests, and a test of `TKDOS.C` on a pretend DOS |
+| `tkg/TKG.H`, `tkg/TKG.C`, `tkg/TKGDOS.C` | TKG, the toolkit for graphics screens (`tkg/README.md`) |
+| `host/TKGHOST.C`, `host/TKGHOST.H` | A stand-in for `TKGDOS.C` on Linux, for tests |
+| `examples/HELLOG.C` | TKG's example |
 
 A program includes `TK.H` and compiles TK's `.C` files in with its own.
 There is no library file to link. You can read and step into every line.
@@ -194,7 +204,7 @@ On Linux, with DJGPP's cross compiler (`i586-pc-msdosdjgpp-gcc`) on the
 `PATH`:
 
 ```
-make            # build/HELLO.EXE
+make            # build/HELLO.EXE and build/HELLOG.EXE
 make test       # all the tests, on Linux
 make dos-test   # HELLO in real DOS, in DOSBox-X (below)
 make release    # checks the version, tests, makes dist/ (below)
@@ -207,7 +217,7 @@ In DOS, with DJGPP (in the DOSDev Workbench), from this folder:
 BUILD
 ```
 
-`BUILD.BAT` makes `BUILD\HELLO.EXE` with the same compiler options as
+`BUILD.BAT` makes `BUILD\HELLO.EXE` and `BUILD\HELLOG.EXE` with the same compiler options as
 the Makefile: `-Wall -O2 -g`, and `-x c`, because GCC would take a file
 ending in `.C` for C++.
 
@@ -224,6 +234,9 @@ with the address and undefined-behaviour sanitizers:
    and mouse on a stand-in screen, and check real cells and colours.
 4. HELLO's tests (`tests/HELLOT.C`) run HELLO from start to end the same
    way.
+5. TKG's tests (`tests/TKGTESTS.C`) run HELLOG from start to end on
+   TKG's own pretend machine, with scripted keys and mouse, and check
+   the files it saved, its exit codes and the screen's sizes.
 
 Each prints a line for each failure and its totals. What the tests cannot
 check is how a real BIOS, VGA and mouse driver behave: that needs DOS.
@@ -251,7 +264,7 @@ with each program's own keys, is in DS and DX. For example:
 
 `make release` checks that the version is the same in `TK.H`, this
 file's title and `CHANGELOG.md`, runs the tests, makes
-`dist/tk-VERSION.tar.gz` (TK's files, the stand-in, the example, the
+`dist/tk-VERSION.tar.gz` (TK's and TKG's files, the stand-ins, the examples, the
 tests and tools, so that `make test` runs in it too, and the docs) with `dist/SHA256SUMS`, and prints the git commands to commit and
 tag it. It commits, tags and pushes nothing.
 

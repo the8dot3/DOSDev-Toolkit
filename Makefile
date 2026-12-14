@@ -1,5 +1,6 @@
 # TK, the DOSDev Toolkit, built from Linux with a DJGPP cross compiler.
-#   make          build/HELLO.EXE, the example, with TK's files compiled in
+#   make          build/HELLO.EXE, the example, with TK's files compiled in,
+#                 and build/HELLOG.EXE, the example for TKG (graphics)
 #   make test     the host tests: TK's own, the example's, and TKDOS.C's
 #   make dos-test HELLO.EXE in real DOS (DOSBox-X): menus, sizes, a dialog,
 #                 both exits and their codes (tests/dos/dostest.sh says
@@ -18,7 +19,15 @@ CFLAGS = -Wall -O2 -g
 OUT    = build
 TK     = TKSCREEN.C TKMAIN.C TKMENU.C TKDIALOG.C TKFILES.C TKINI.C TKDOS.C
 
-all: $(OUT)/HELLO.EXE
+# TKG, for graphics screens, is in its own folder, so that TK*.C still
+# means the text toolkit's files. A TKG program needs these and TK.H.
+TKG    = tkg/TKG.C tkg/TKGDOS.C
+
+all: $(OUT)/HELLO.EXE $(OUT)/HELLOG.EXE
+
+$(OUT)/HELLOG.EXE: examples/HELLOG.C $(TKG) tkg/TKG.H TK.H
+> mkdir -p $(OUT)
+> $(CC) $(CFLAGS) -Wextra -I. -Itkg -o $@ -x c examples/HELLOG.C $(TKG)
 
 $(OUT)/HELLO.EXE: examples/HELLO.C $(TK) TK.H
 > mkdir -p $(OUT)
@@ -30,7 +39,7 @@ test:
 dos-test: $(OUT)/HELLO.EXE
 > sh tests/dos/dostest.sh $(OUT)/HELLO.EXE
 
-release: $(OUT)/HELLO.EXE
+release: all
 > sh tools/release.sh $(OUT)
 
 clean:

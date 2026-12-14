@@ -19,7 +19,7 @@ bad=0
 [ "$bad" = 0 ] || exit 1
 echo "release: version $v, the same in TK.H, README.md and CHANGELOG.md"
 sh tests/run.sh
-[ -f "$OUT/HELLO.EXE" ] || { echo "release: no $OUT/HELLO.EXE (make builds it)"; exit 1; }
+[ -f "$OUT/HELLO.EXE" ] && [ -f "$OUT/HELLOG.EXE" ] || { echo "release: no $OUT/HELLO.EXE or HELLOG.EXE (make builds it)"; exit 1; }
 date="$(sed -n 's/^## [0-9.]* (\(.*\))$/\1/p' CHANGELOG.md | head -n 1)"
 mkdir -p dist
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
@@ -28,6 +28,10 @@ cp -p TK.H TK*.C LICENSE README.md CHANGELOG.md TOUR.md MIGRATE.md SHARED.md Mak
 mkdir "$W/tk-$v/host" "$W/tk-$v/examples"
 cp host/TKHOST.C host/TKTEST.H "$W/tk-$v/host/"
 cp examples/HELLO.C "$OUT/HELLO.EXE" "$W/tk-$v/examples/"
+mkdir "$W/tk-$v/tkg"
+cp -p tkg/TKG.H tkg/TKG.C tkg/TKGDOS.C tkg/README.md "$W/tk-$v/tkg/"
+cp host/TKGHOST.C host/TKGHOST.H "$W/tk-$v/host/"
+cp examples/HELLOG.C "$OUT/HELLOG.EXE" "$W/tk-$v/examples/"
 cp -pR tests tools "$W/tk-$v/"        # so that the Makefile's targets run there too
 (cd "$W" && find "tk-$v" | LC_ALL=C sort > list &&
  tar --no-recursion --format=ustar --owner=0 --group=0 --numeric-owner --mtime="${date:-2026-01-01} 00:00:00 UTC" \

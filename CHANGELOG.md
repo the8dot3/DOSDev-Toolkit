@@ -1,5 +1,32 @@
 # Changes
 
+## 0.5.0 (2026-12-14)
+
+- **TKG, a toolkit for graphics screens**, in the folder `tkg/`: the
+  menu bar, the key row, the dialogs (a message, a question, a line to
+  type, a list, a file picker), the mouse with its own pointer, and
+  DOSDev's themes, drawn in pixels. A program draws into a frame buffer
+  of 0x00RRGGBB pixels and TKG shows it: at 640 x 480 in true colour
+  (VESA; 32, 24, 16 or 15 bits a pixel), or at 320 x 200 in 256 colours
+  where there is no true colour. The menu tables, the keys and the two
+  ways out are TK's own (`TK.H`), so a program written for one reads
+  the same for the other. A TKG program needs `TKG.H`, `TKG.C`,
+  `TKGDOS.C` and `TK.H`, and none of TK's `.C` files.
+- `examples/HELLOG.C`, its example: a picture drawn with the mouse, one
+  of each dialog, both screen sizes. `make` and `BUILD.BAT` build
+  `HELLOG.EXE` beside `HELLO.EXE`.
+- `tkg/README.md`, its guide: the example walked through, how the frame
+  buffer, the two screens, the pointer and the dialogs work, what the
+  DOS side does, and exercises.
+- `host/TKGHOST.C`, a pretend machine for tests on Linux, which can
+  save the screen as a picture at any step of a script; and
+  `tests/TKGTESTS.C`, HELLOG run on it (`make test`).
+- TK itself is unchanged from 0.4.3 but for its version number.
+
+Tried in DOSBox-X by eye: HELLOG on both screens, with keys and mouse.
+Not tried: a real video card (so the 24, 16 and 15 bit screens), a
+wheel, a display with no VESA.
+
 ## 0.4.3 (2026-12-01)
 
 - The wheel is smooth: steps of the wheel not yet given count as waiting
