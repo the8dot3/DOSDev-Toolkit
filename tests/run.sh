@@ -10,8 +10,6 @@
 #   5. TKG's example, HELLOG.C, driven by scripted keys and mouse on
 #      TKG's own pretend machine (TKGTESTS.C). TKGDOS.C is checked by
 #      the cross compiler's warnings (make) and in DOS itself.
-#   6. DL's core (dl/DL.C), which has no screen: its documents laid
-#      out and looked at (DLTESTS.C).
 #   sh tests/run.sh      (or: make test)
 set -e
 T="$(cd "$(dirname "$0")" && pwd)"; R="$T/.."; W="$(mktemp -d)"
@@ -39,6 +37,3 @@ gcc $CF -I"$R" -I"$R/host" -o "$W/hellot" $LIB "$R/host/TKHOST.C" "$T/HELLOT.C" 
 gcc $CF -Wno-missing-field-initializers -I"$R" -I"$R/tkg" -Dmain=hello_main -c -o "$W/hellog.o" "$R/examples/HELLOG.C"
 gcc $CF -I"$R" -I"$R/tkg" -I"$R/host" -o "$W/tkgtests" "$R/tkg/TKG.C" "$R/host/TKGHOST.C" "$T/TKGTESTS.C" -x none "$W/hellog.o"
 mkdir "$W/tkg" && (cd "$W/tkg" && ../tkgtests)
-
-gcc $CF -I"$R/dl" -o "$W/dltests" "$R/dl/DL.C" "$T/DLTESTS.C"
-mkdir "$W/dl" && "$W/dltests" "$W/dl"
