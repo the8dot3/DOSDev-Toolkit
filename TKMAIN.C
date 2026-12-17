@@ -78,9 +78,14 @@ void tk_done(void)
         return;
     restore_screen();
     taken = 0;
-    for (i = 0; i < NCRASH; i++)       /* DOS's screen is back: a crash now is an ordinary one */
-        signal(crash_signals[i], was[i] == SIG_ERR ? SIG_DFL : was[i]);
-    signal(SIGINT, was_int == SIG_ERR ? SIG_DFL : was_int);
+    for (i = 0; i < NCRASH; i++) {     /* DOS's screen is back: a crash now is an ordinary one */
+        if (was[i] == SIG_ERR)
+            was[i] = SIG_DFL;
+        signal(crash_signals[i], was[i]);
+    }
+    if (was_int == SIG_ERR)
+        was_int = SIG_DFL;
+    signal(SIGINT, was_int);
     tk_cells_free();
 }
 

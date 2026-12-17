@@ -24,7 +24,7 @@ date="$(sed -n 's/^## [0-9.]* (\(.*\))$/\1/p' CHANGELOG.md | head -n 1)"
 mkdir -p dist
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 mkdir "$W/tk-$v"
-cp -p TK.H TK*.C LICENSE README.md CHANGELOG.md TOUR.md MIGRATE.md SHARED.md Makefile BUILD.BAT "$W/tk-$v/"
+cp -p TK.H TKWATCOM.H TK*.C BUILDW.BAT LICENSE README.md CHANGELOG.md TOUR.md MIGRATE.md SHARED.md Makefile BUILD.BAT "$W/tk-$v/"
 mkdir "$W/tk-$v/host" "$W/tk-$v/examples"
 cp host/TKHOST.C host/TKTEST.H "$W/tk-$v/host/"
 cp examples/HELLO.C "$OUT/HELLO.EXE" "$W/tk-$v/examples/"

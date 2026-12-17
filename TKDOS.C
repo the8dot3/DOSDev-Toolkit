@@ -9,32 +9,40 @@
  *
  * This file began as DS's DOS.C (DE's before it); see SHARED.md.
  *
+ * It is DJGPP's, and Open Watcom's too: with Open Watcom, TKWATCOM.H
+ * gives it the DJGPP calls it uses, and the few places that need more
+ * say #ifdef __WATCOMC__.
+ *
  * Each BIOS or mouse call from protected mode is a trip to real mode and
  * back, which costs far more than the call itself, under DOSBox-X most of
  * all. So what can be read from the BIOS's own memory is read there (is a
  * key waiting, the Shift keys, the clock), and the screen is written only
  * where it changed. */
+#ifdef __WATCOMC__
+#include "TKWATCOM.H"                  /* DJGPP's calls, made with Open Watcom's */
+#else
 #include <crt0.h>
-#include <ctype.h>
 #include <dir.h>
 #include <dpmi.h>
-#include <errno.h>
 #include <fcntl.h>                     /* _use_lfn */
 #include <go32.h>
 #include <io.h>
-#include <limits.h>
 #include <pc.h>
+#include <sys/exceptn.h>
 #include <sys/farptr.h>
 #include <sys/movedata.h>
-#include <sys/stat.h>
 #include <sys/vfs.h>
+#include <unistd.h>
+#endif
+#include <ctype.h>
+#include <errno.h>
+#include <limits.h>
+#include <sys/stat.h>
 #include <utime.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include <unistd.h>
-#include <sys/exceptn.h>
 #include "TK.H"
 
 #define MAXCELLS (132 * 60)
@@ -1085,6 +1093,9 @@ static int drive_ok(int letter)
  * open for it until it is closed (AX=71A1h). */
 static void find_close(struct ffblk *f)
 {
+#ifdef __WATCOMC__
+    _dos_findclose(&f->find);          /* Open Watcom's own call does this */
+#else
     __dpmi_regs r;
     if (memcmp(f->lfn_magic, "LFN32", 6))
         return;
@@ -1092,6 +1103,7 @@ static void find_close(struct ffblk *f)
     r.x.ax = 0x71A1;
     r.x.bx = (unsigned short)f->lfn_handle;
     bios(0x21, &r);
+#endif
 }
 
 int tk_plat_dir(const char *dir, int (*each)(const TK_Entry *e, void *ctx), void *ctx)
@@ -1150,12 +1162,18 @@ int tk_plat_drives(char *letters)
 static void fixed(const char *in, char *out)
 {
     char buf[TK_PATH];                 /* _fixpath writes at most FILENAME_MAX, 260 */
-    int keep = _crt0_startup_flags;
     size_t n;
     char *s;
+#ifdef __WATCOMC__
+    /* Open Watcom's _fullpath: the whole path, its names as DOS gives them */
+    if (!_fullpath(buf, in, sizeof buf))
+        snprintf(buf, sizeof buf, "%s", in);
+#else
+    int keep = _crt0_startup_flags;
     _crt0_startup_flags |= _CRT0_FLAG_PRESERVE_FILENAME_CASE;
     _fixpath(in, buf);
     _crt0_startup_flags = keep;
+#endif
     snprintf(out, TK_PATH, "%s", buf);
     for (s = out; *s; s++)
         if (*s == '/')
@@ -1273,12 +1291,22 @@ int tk_plat_set_time(const char *path, long mtime)
  * folder's) are kept as they are. */
 int tk_plat_set_attr(const char *path, int a)
 {
+#ifdef __WATCOMC__
+    unsigned now;                      /* DOS's 4300h and 4301h, by Open Watcom's names */
+    if (_dos_getfileattr(path, &now))
+        return -1;
+#else
     int now = _chmod(path, 0);
     if (now < 0)
         return -1;
+#endif
     now &= ~(DOS_RDONLY | DOS_HIDDEN | DOS_SYSTEM | DOS_DIREC);
     now |= (a & TK_FA_RDONLY ? DOS_RDONLY : 0) | (a & TK_FA_HIDDEN ? DOS_HIDDEN : 0) | (a & TK_FA_SYSTEM ? DOS_SYSTEM : 0);
+#ifdef __WATCOMC__
+    return _dos_setfileattr(path, now) ? -1 : 0;
+#else
     return _chmod(path, 1, now) < 0 ? -1 : 0;
+#endif
 }
 
 /* statfs asks DOS (with FAT32's call where there is one). */

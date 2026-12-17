@@ -1,5 +1,30 @@
 # Changes
 
+## 0.6.0 (2026-12-17)
+
+- **TK and TKG build with Open Watcom** (32-bit, DOS/4GW or DOS/32A) as
+  well as DJGPP: the same files. `TKWATCOM.H` makes the DJGPP calls
+  `TKDOS.C` and `tkg/TKGDOS.C` use (`__dpmi_int`, `_farpeekw`,
+  `dosmemput`, `ScreenRows`, `findfirst`...) out of Open Watcom's and
+  DPMI's own, with the same names and meaning, so the two files stay
+  one; the few places that need more say `#ifdef __WATCOMC__` (the full
+  path, a file's attributes, closing a search, TKG's clock).
+- Long file names with Open Watcom too: build every file with
+  `-D__WATCOM_LFN__`, and its long-name library is linked in.
+- `make watcom` (Linux) and `BUILDW.BAT` (DOS) build the examples with
+  Open Watcom: `HELLOW.EXE` and `HELLOGW.EXE`. `make test` compiles every
+  file with Open Watcom's every warning when `wcc386` is on the `PATH`.
+- `tkg/TKG.C`: three things only C99 allows (a structure filled from
+  variables, a compound literal) written the C89 way, which Open Watcom
+  takes. `TKMAIN.C`: putting the signal handlers back without a `?:`
+  between two kinds of function pointer, which Open Watcom warns of.
+  Nothing changes for a DJGPP program.
+
+Tried in DOSBox-X by eye, the Open Watcom build, with DOS/4GW and with
+DOS/32A: HELLO (its menus, the screen sizes with VESA's, a dialog, long
+names, the way out) and HELLOG (the 640 x 480 true-colour screen, the
+file picker). Not tried: a real machine.
+
 ## 0.5.1 (2026-12-14)
 
 - TKG: `tkg_dialog(w, h, title, &x, &y)`, for a dialog of a program's

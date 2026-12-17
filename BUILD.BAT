@@ -1,5 +1,6 @@
 @ECHO OFF
 REM HELLO, the example of the DOSDev Toolkit (TK): built in DOS, with DJGPP.
+REM (BUILDW.BAT builds the same two with Open Watcom.)
 REM Makes BUILD\HELLO.EXE, where the Linux build puts it. TK has no library
 REM file: its .C files are compiled in with the program's own.
 REM (TK*.C: a DOS command line holds 127 characters, not every name.)

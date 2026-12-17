@@ -33,7 +33,7 @@
 
 #include "TK.H"     /* the keys (TK_F1, TK_ALT ...), TK_Item, TK_Menu, TK_KeyItem */
 
-#define TKG_VERSION "0.5.1"
+#define TKG_VERSION "0.6.0"
 
 /* ==== the screen =============================================================== */
 extern unsigned *tkg_pixels;           /* tkg_w * tkg_h pixels, 0x00RRGGBB; (x, y) is [y * tkg_w + x] */

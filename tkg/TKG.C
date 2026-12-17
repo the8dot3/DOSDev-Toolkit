@@ -834,6 +834,20 @@ int tkg_message(const char *title, const char *text)
  * next character typed replaces everything (true until the first key). */
 typedef struct { char *buf; int max, at, fresh; } Field;
 
+/* A field on buf, of at most max letters, the cursor at its start; fresh:
+ * the first key typed replaces what is there. (Set field by field, not
+ * as { buf, max, 0, 1 }: C before C99, as Open Watcom's, takes only
+ * constants between those braces.) */
+static Field field_on(char *buf, int max)
+{
+    Field f;
+    f.buf = buf;
+    f.max = max;
+    f.at = 0;
+    f.fresh = 1;
+    return f;
+}
+
 static void field_draw(const Field *f, int x, int y, int w, int focus)
 {
     int room = (w - tkg_cw) / tkg_cw, len = (int)strlen(f->buf), from = f->at >= room ? f->at - room + 1 : 0;
@@ -885,7 +899,7 @@ static int field_key(Field *f, int k)
 
 int tkg_input(const char *title, const char *label, char *buf, int max)
 {
-    Field f = { buf, max, 0, 1 };
+    Field f = field_on(buf, max);
     int w = tkg_w < 400 ? tkg_w - 4 * tkg_cw : 44 * tkg_cw, h = 3 * tkg_bar + 3 * tkg_ch, x, y, bw = 10 * tkg_cw;
     if (max < 1)
         return -1;
@@ -968,8 +982,11 @@ static int list_key(List *l, int k, int x, int y, int w)
 
 int tkg_pick(const char *title, const char *const *items, int n, int sel)
 {
-    List l = { n, sel < 0 || sel >= n ? 0 : sel, 0, 0 };
+    List l;
     int w = tkg_text_w(title) + 6 * tkg_cw, x, y, h, i, max_rows = (tkg_h - 6 * tkg_bar) / tkg_bar;
+    l.n = n;
+    l.sel = sel < 0 || sel >= n ? 0 : sel;
+    l.top = l.rows = 0;
     if (n < 1)
         return -1;
     for (i = 0; i < n; i++)
@@ -1047,10 +1064,11 @@ static int is_root(const char *dir)
 static void join(const char *dir, const char *name, char *out)
 {
     size_t n = strlen(dir);
+    static const char sep[2] = { SEP, 0 };
     if (name[0] && (is_sep(name[0]) || name[1] == ':'))
         snprintf(out, TK_PATH, "%s", name);             /* a whole path already */
     else
-        snprintf(out, TK_PATH, "%s%s%s", dir, n && !is_sep(dir[n - 1]) ? (char[]){ SEP, 0 } : "", name);
+        snprintf(out, TK_PATH, "%s%s%s", dir, n && !is_sep(dir[n - 1]) ? sep : "", name);
 }
 
 static void parent(char *dir)
@@ -1133,7 +1151,7 @@ int tkg_pick_file(const char *title, const char *dir_in, const char *kinds, char
     static char names[FILES][NAME];
     static const char *items[FILES];
     char dir[TK_PATH], typed[TK_PATH], path[TK_PATH];
-    Field f = { typed, NAME, 0, 1 };
+    Field f = field_on(typed, NAME);
     List l = { 0, 0, 0, 0 };
     int focus = save ? 0 : 1, reread = 1, i;
     int w = tkg_w < 400 ? tkg_w - 2 * tkg_cw : 52 * tkg_cw, h, x, y;

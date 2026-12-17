@@ -3,7 +3,8 @@
  * character shapes (the video BIOS's own) and the clock.
  *
  * Part of TK, the DOSDev Toolkit. Free for any use: see LICENSE.
- * For DJGPP. The VESA part follows GFX.C, DOSDev's graphics layer.
+ * For DJGPP, and Open Watcom (32-bit) by TKWATCOM.H, which gives it
+ * DJGPP's calls. The VESA part follows GFX.C, DOSDev's graphics layer.
  *
  * Two screens:
  *  big    640 x 480 in direct colour through VESA: 32, 24, 16 or 15
@@ -15,16 +16,21 @@
  *         shown as the nearest of them. A picture is a little off in
  *         colour on this screen; the big one shows it exactly.
  */
+#ifdef __WATCOMC__
+#define TKWATCOM_GRAPHICS              /* the calls for a graphics screen */
+#include "TKWATCOM.H"                  /* DJGPP's calls, made with Open Watcom's */
+#else
 #include <dpmi.h>
 #include <go32.h>
 #include <pc.h>
+#include <sys/exceptn.h>
+#include <sys/farptr.h>
+#include <sys/movedata.h>
+#endif
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/exceptn.h>
-#include <sys/farptr.h>
-#include <sys/movedata.h>
 #include <time.h>
 #include "TKG.H"
 
@@ -443,5 +449,10 @@ int tkg_plat_key(void)
     }
 }
 
+#ifdef __WATCOMC__
+/* Open Watcom has no uclock: the BIOS's clock, 18.2 ticks a second. */
+unsigned long tkg_plat_ms(void) { return (unsigned long)(_farpeekl(_dos_ds, 0x46C) * 54.9254); }
+#else
 unsigned long tkg_plat_ms(void) { return (unsigned long)(uclock() * 1000 / UCLOCKS_PER_SEC); }
+#endif
 void tkg_plat_idle(void) { __dpmi_yield(); }

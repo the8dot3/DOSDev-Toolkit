@@ -9,7 +9,10 @@
 #   4. the example, HELLO.C, driven by scripted keys (HELLOT.C);
 #   5. TKG's example, HELLOG.C, driven by scripted keys and mouse on
 #      TKG's own pretend machine (TKGTESTS.C). TKGDOS.C is checked by
-#      the cross compiler's warnings (make) and in DOS itself.
+#      the cross compiler's warnings (make) and in DOS itself;
+#   6. with Open Watcom's wcc386 on the PATH (and WATCOM set): every file
+#      compiled by it, with every warning, as TKWATCOM.H makes them for it.
+#      Any warning fails. Skipped, saying so, without it.
 #   sh tests/run.sh      (or: make test)
 set -e
 T="$(cd "$(dirname "$0")" && pwd)"; R="$T/.."; W="$(mktemp -d)"
@@ -37,3 +40,17 @@ gcc $CF -I"$R" -I"$R/host" -o "$W/hellot" $LIB "$R/host/TKHOST.C" "$T/HELLOT.C" 
 gcc $CF -Wno-missing-field-initializers -I"$R" -I"$R/tkg" -Dmain=hello_main -c -o "$W/hellog.o" "$R/examples/HELLOG.C"
 gcc $CF -I"$R" -I"$R/tkg" -I"$R/host" -o "$W/tkgtests" "$R/tkg/TKG.C" "$R/host/TKGHOST.C" "$T/TKGTESTS.C" -x none "$W/hellog.o"
 mkdir "$W/tkg" && (cd "$W/tkg" && ../tkgtests)
+
+if command -v wcc386 >/dev/null 2>&1 && [ -n "$WATCOM" ]; then
+    mkdir "$W/wat"
+    for f in "$R"/TK*.C "$R"/tkg/TKG*.C "$R"/examples/HELLO*.C; do
+        INCLUDE="$WATCOM/h" wcc386 -q -bt=dos -wx -D__WATCOM_LFN__ -I"$R" -I"$R/tkg" -fr -fo="$W/wat/x.obj" "$f" > "$W/wat/said" 2>&1 || true
+        if [ -s "$W/wat/said" ] || [ ! -f "$W/wat/x.obj" ]; then
+            cat "$W/wat/said"; echo "Open Watcom: $(basename "$f") FAILED"; exit 1
+        fi
+        rm -f "$W/wat/x.obj"
+    done
+    echo "Open Watcom: every file compiles with no warning"
+else
+    echo "Open Watcom: skipped (no wcc386 on the PATH, or WATCOM not set)"
+fi
